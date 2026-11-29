@@ -96,6 +96,12 @@ final class WatchBridge: NSObject, ObservableObject {
         }
         if let log = message.log { onLogSet?(log.reps, log.effort) }
         if message.skipRest == true { onSkipRest?() }
+        switch message.music {
+        case "toggle": MusicController.shared.togglePlay()
+        case "next": MusicController.shared.next()
+        case "previous": MusicController.shared.previous()
+        default: break
+        }
     }
 
     /// Keeps a heart-rate timeline with the workout: one point every five seconds or so.

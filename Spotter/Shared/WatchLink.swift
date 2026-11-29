@@ -16,6 +16,10 @@ struct PhoneState: Codable, Equatable {
     var unit: String
     var restEnds: Date?
     var allDone: Bool
+    /// What's playing in Apple Music on the phone, if anything.
+    var track: String?
+    /// Nil when the phone hasn't been given access to Apple Music.
+    var playing: Bool?
 }
 
 struct WatchMetrics: Codable, Equatable {
@@ -40,6 +44,8 @@ struct LinkMessage: Codable {
     var metrics: WatchMetrics?
     var log: WatchSetLog?
     var skipRest: Bool?
+    /// "toggle", "next" or "previous": control Apple Music on the phone.
+    var music: String?
 
     func encoded() -> Data? { try? JSONEncoder().encode(self) }
     static func decode(_ data: Data) -> LinkMessage? { try? JSONDecoder().decode(LinkMessage.self, from: data) }

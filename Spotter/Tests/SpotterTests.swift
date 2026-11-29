@@ -265,6 +265,40 @@ final class SpotterTests: XCTestCase {
         XCTAssertEqual(LinkMessage.decode(try XCTUnwrap(message.encoded()))?.log, message.log)
     }
 
+    func testRecoveryScoreFollowsSleepHrvAndRestingHeartRate() throws {
+        var health = HealthSnapshot()
+        XCTAssertNil(Recovery.assess(health: health, sessions: []), "no data, no score")
+        health.sleepLastNight = 8
+        health.hrvLastNight = 55
+        health.hrvBaseline = 48
+        health.restingHeartRateToday = 55
+        health.restingHeartRateBaseline = 58
+        let fresh = try XCTUnwrap(Recovery.assess(health: health, sessions: []))
+        XCTAssertEqual(fresh.level, .fresh)
+        XCTAssertFalse(fresh.holdBack)
+
+        health.sleepLastNight = 5
+        health.hrvLastNight = 36
+        health.restingHeartRateToday = 65
+        let rundown = try XCTUnwrap(Recovery.assess(health: health, sessions: []))
+        XCTAssertEqual(rundown.level, .rundown)
+        XCTAssertLessThan(rundown.score, fresh.score)
+        for line in Recovery.coachLines(rundown) { print("SPOTTER| recovery: \(line)") }
+
+        // On a run-down day an earned weight increase is held back.
+        let exercise = try XCTUnwrap(library["Machine_Bench_Press"])
+        var item = SessionExercise(exerciseID: exercise.id, targetSets: 3, repMin: 8, repMax: 12, restSeconds: 90)
+        item.sets = (0..<3).map { _ in LoggedSet(weightKg: 40, reps: 12, effort: .moderate) }
+        var session = WorkoutSession(dayName: "A", gymID: UUID(), gymName: "Gym", exercises: [item])
+        session.startedAt = Date().addingTimeInterval(-4 * 86400)
+        session.endedAt = session.startedAt.addingTimeInterval(3000)
+        item.sets = []
+        XCTAssertEqual(Coach.target(for: item, exercise: exercise, sessions: [session], readiness: fresh).weightKg, 42.5)
+        let held = Coach.target(for: item, exercise: exercise, sessions: [session], readiness: rundown)
+        XCTAssertEqual(held.weightKg, 40)
+        print("SPOTTER| held: \(held.headline) — \(held.detail)")
+    }
+
     func testInsightsAfterTraining() {
         let data = DemoData.make(library: library)
         let insights = Coach.insights(data: data, library: library)

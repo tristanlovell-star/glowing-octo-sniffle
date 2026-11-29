@@ -44,6 +44,17 @@ struct TodayView: View {
                         }
                     }
 
+                    if let readiness = store.readiness {
+                        ReadinessCard(readiness: readiness)
+                    } else if store.data.healthEnabled {
+                        Card {
+                            Label("Recovery score", systemImage: "bolt.heart").font(.headline)
+                            Text("Not enough data yet. Wear your Apple Watch to bed for a few nights and Spotter will rate your recovery each morning from sleep, heart-rate variability and resting heart rate.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
                     let insights = Coach.insights(data: store.data, library: store.library)
                     if !insights.isEmpty {
                         VStack(spacing: 8) {
@@ -189,6 +200,52 @@ struct TodayView: View {
             total + item.sets * (item.restSeconds + 45) + 60
         }
         return max((seconds / 60 + 5) / 5 * 5, 10)
+    }
+}
+
+/// Today's recovery score with the reasons behind it.
+struct ReadinessCard: View {
+    var readiness: Readiness
+
+    private var color: Color {
+        switch readiness.level {
+        case .fresh: return .green
+        case .normal: return .blue
+        case .tired: return .orange
+        case .rundown: return .red
+        }
+    }
+
+    var body: some View {
+        Card {
+            HStack(spacing: 14) {
+                ZStack {
+                    Circle().stroke(color.opacity(0.2), lineWidth: 7)
+                    Circle().trim(from: 0, to: CGFloat(readiness.score) / 100)
+                        .stroke(color, style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                    Text("\(readiness.score)").font(.title3.bold().monospacedDigit())
+                }
+                .frame(width: 62, height: 62)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("RECOVERY TODAY").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Text(readiness.headline).font(.headline)
+                }
+            }
+            Text(readiness.advice).font(.subheadline).foregroundStyle(.secondary)
+            Divider()
+            ForEach(readiness.factors) { factor in
+                HStack(alignment: .firstTextBaseline) {
+                    Image(systemName: factor.verdict == .good ? "arrow.up.circle.fill"
+                          : (factor.verdict == .bad ? "arrow.down.circle.fill" : "minus.circle.fill"))
+                        .foregroundStyle(factor.verdict == .good ? Color.green : (factor.verdict == .bad ? Color.orange : Color.secondary))
+                        .font(.footnote)
+                    Text(factor.name).font(.footnote)
+                    Spacer()
+                    Text(factor.value).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+                }
+            }
+        }
     }
 }
 

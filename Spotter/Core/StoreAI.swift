@@ -74,6 +74,8 @@ extension AppStore {
     /// Pulls the latest numbers from Apple Health and fills any profile gaps from them.
     func refreshHealth() async {
         guard data.healthEnabled else { return }
+        // Asks only for data types added since access was first granted (e.g. heart-rate variability).
+        _ = await HealthKitManager.shared.requestAccess()
         let snap = await HealthKitManager.shared.snapshot()
         data.health = snap
         if data.profile.weightKg == nil, let weight = snap.weightKg { data.profile.weightKg = (weight * 10).rounded() / 10 }

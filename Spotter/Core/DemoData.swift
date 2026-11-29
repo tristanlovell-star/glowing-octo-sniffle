@@ -65,7 +65,8 @@ enum DemoData {
         data.healthEnabled = true
         data.health = HealthSnapshot(updatedAt: now, weightKg: 82.5, heightCm: 181, age: 38, restingHeartRate: 58,
                                      vo2Max: 42.1, sleepHours: 7.2, dailySteps: 8400, dailyActiveEnergy: 520,
-                                     workoutsLast7Days: 4)
+                                     workoutsLast7Days: 4, sleepLastNight: 7.6, hrvLastNight: 52, hrvBaseline: 47,
+                                     restingHeartRateToday: 57, restingHeartRateBaseline: 58, activeEnergyYesterday: 540)
         return data
     }
 }

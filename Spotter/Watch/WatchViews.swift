@@ -151,13 +151,28 @@ struct WatchControlsView: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            if let day = workout.state?.dayName {
-                Text(day).font(.headline)
-            }
-            if let energy = workout.activeEnergy {
-                Label("\(Int(energy)) kcal", systemImage: "flame.fill")
-                    .font(.footnote)
+            if let playing = workout.state?.playing {
+                if let track = workout.state?.track {
+                    Text(track).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                }
+                HStack(spacing: 6) {
+                    Button { workout.music("previous") } label: { Image(systemName: "backward.fill") }
+                    Button { workout.music("toggle") } label: { Image(systemName: playing ? "pause.fill" : "play.fill") }
+                        .tint(.pink)
+                    Button { workout.music("next") } label: { Image(systemName: "forward.fill") }
+                }
+            } else if workout.state != nil {
+                Text("Connect Apple Music in the iPhone workout to control it here.")
+                    .font(.caption2)
                     .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            HStack {
+                if let energy = workout.activeEnergy {
+                    Label("\(Int(energy)) kcal", systemImage: "flame.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
             Button("End workout", role: .destructive) { confirming = true }
         }

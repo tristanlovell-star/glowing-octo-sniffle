@@ -123,6 +123,13 @@ final class WatchWorkout: NSObject, ObservableObject {
         WKInterfaceDevice.current().play(.success)
     }
 
+    /// Controls Apple Music on the phone: "toggle", "next" or "previous".
+    func music(_ action: String) {
+        if action == "toggle", let playing = state?.playing { state?.playing = !playing }
+        send(LinkMessage(music: action))
+        WKInterfaceDevice.current().play(.click)
+    }
+
     func skipRest() {
         restTask?.cancel()
         state?.restEnds = nil
@@ -181,7 +188,8 @@ final class WatchWorkout: NSObject, ObservableObject {
         heartRate = 132
         activeEnergy = 96
         state = PhoneState(dayName: "Full Body A", exercise: "Barbell Bench Press", load: "40 kg", setNumber: 2,
-                           targetSets: 3, reps: 10, unit: "reps", restEnds: nil, allDone: false)
+                           targetSets: 3, reps: 10, unit: "reps", restEnds: nil, allDone: false,
+                           track: "Lose Yourself to Dance — Daft Punk", playing: true)
     }
 }
 

@@ -140,13 +140,15 @@ struct WorkoutView: View {
             reps: reps,
             unit: exercise.loadType == .timed ? "sec" : "reps",
             restEnds: restEnds,
-            allDone: session.exercises.allSatisfy(\.isDone))
+            allDone: session.exercises.allSatisfy(\.isDone),
+            track: music.track.map { "\($0.title) — \($0.artist)" },
+            playing: music.authorized ? music.isPlaying : nil)
     }
 
     // MARK: Main content
 
     private func content(session: WorkoutSession, item: SessionExercise, exercise: Exercise) -> some View {
-        let target = Coach.target(for: item, exercise: exercise, sessions: store.data.sessions)
+        let target = Coach.target(for: item, exercise: exercise, sessions: store.data.sessions, readiness: store.readiness)
         return ScrollView {
             VStack(spacing: 14) {
                 progressDots(session)
@@ -391,7 +393,7 @@ struct WorkoutView: View {
             reps = last.reps
             return
         }
-        let target = Coach.target(for: entry, exercise: exercise, sessions: store.data.sessions)
+        let target = Coach.target(for: entry, exercise: exercise, sessions: store.data.sessions, readiness: store.readiness)
         weight = target.weightKg ?? 0
         reps = max(target.repGoal, 1)
     }

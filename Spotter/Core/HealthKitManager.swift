@@ -15,6 +15,7 @@ struct HealthKitManager {
             HKQuantityType(.bodyMass), HKQuantityType(.height), HKQuantityType(.restingHeartRate),
             HKQuantityType(.heartRate), HKQuantityType(.vo2Max), HKQuantityType(.stepCount),
             HKQuantityType(.activeEnergyBurned), HKCategoryType(.sleepAnalysis),
+            HKQuantityType(.heartRateVariabilitySDNN),
             HKObjectType.workoutType(), HKCharacteristicType(.dateOfBirth),
         ]
     }
@@ -52,6 +53,21 @@ struct HealthKitManager {
             snap.dailyActiveEnergy = energy / 7
         }
         snap.sleepHours = await averageSleepHours(from: weekAgo, to: now)
+
+        // Recovery signals: last night against your own 30-day normal.
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: now)
+        let lastEvening = calendar.date(byAdding: .hour, value: -6, to: today) ?? today
+        let monthAgo = calendar.date(byAdding: .day, value: -30, to: today) ?? today
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: today) ?? today
+        let bpm = HKUnit.count().unitDivided(by: .minute())
+        let ms = HKUnit.secondUnit(with: .milli)
+        snap.sleepLastNight = await asleepHours(from: lastEvening, to: now)
+        snap.hrvLastNight = await average(.heartRateVariabilitySDNN, unit: ms, from: lastEvening, to: now)
+        snap.hrvBaseline = await average(.heartRateVariabilitySDNN, unit: ms, from: monthAgo, to: lastEvening)
+        snap.restingHeartRateToday = await average(.restingHeartRate, unit: bpm, from: yesterday, to: now)
+        snap.restingHeartRateBaseline = await average(.restingHeartRate, unit: bpm, from: monthAgo, to: yesterday)
+        snap.activeEnergyYesterday = await sum(.activeEnergyBurned, unit: .kilocalorie(), from: yesterday, to: today)
         snap.workoutsLast7Days = await workoutCount(from: weekAgo, to: now)
         if let birth = try? store.dateOfBirthComponents(), let date = Calendar.current.date(from: birth) {
             snap.age = Calendar.current.dateComponents([.year], from: date, to: now).year
@@ -91,7 +107,13 @@ struct HealthKitManager {
         return stats?.sumQuantity()?.doubleValue(for: unit)
     }
 
-    private func averageSleepHours(from start: Date, to end: Date) async -> Double? {
+    /// Total time asleep in a window, e.g. last night.
+    private func asleepHours(from start: Date, to end: Date) async -> Double? {
+        guard let average = await averageSleepHours(from: start, to: end, perNight: false), average > 0.5 else { return nil }
+        return average
+    }
+
+    private func averageSleepHours(from start: Date, to end: Date, perNight: Bool = true) async -> Double? {
         let range = HKQuery.predicateForSamples(withStart: start, end: end)
         let descriptor = HKSampleQueryDescriptor(
             predicates: [.categorySample(type: HKCategoryType(.sleepAnalysis), predicate: range)],
@@ -121,7 +143,7 @@ struct HealthKitManager {
         }
         total += current.end.timeIntervalSince(current.start)
         nights.insert(Calendar.current.startOfDay(for: current.end))
-        return total / 3600 / Double(max(nights.count, 1))
+        return total / 3600 / (perNight ? Double(max(nights.count, 1)) : 1)
     }
 
     private func workoutCount(from start: Date, to end: Date) async -> Int? {

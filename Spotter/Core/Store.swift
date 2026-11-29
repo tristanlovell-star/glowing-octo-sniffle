@@ -261,6 +261,11 @@ final class AppStore: ObservableObject {
         data.sessions.filter { $0.endedAt != nil }.sorted { $0.startedAt > $1.startedAt }
     }
 
+    /// Today's recovery read from Apple Health and recent training.
+    var readiness: Readiness? {
+        Recovery.assess(health: data.health, sessions: data.sessions)
+    }
+
     // MARK: Coach context
 
     /// A plain-text briefing about the user for the AI coach.
@@ -280,6 +285,12 @@ final class AppStore: ObservableObject {
         if let health = data.health, !health.summaryLines.isEmpty {
             lines.append("\nAPPLE HEALTH")
             lines.append(contentsOf: health.summaryLines)
+        }
+
+        let recovery = Recovery.coachLines(readiness)
+        if !recovery.isEmpty {
+            lines.append("\nRECOVERY TODAY")
+            lines.append(contentsOf: recovery)
         }
 
         if let gym = activeGym {

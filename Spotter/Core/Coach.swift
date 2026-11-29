@@ -84,6 +84,20 @@ enum Coach {
             }
     }
 
+    /// The target for today. On a day when recovery is poor, a planned increase is held back.
+    static func target(for item: SessionExercise, exercise: Exercise, sessions: [WorkoutSession],
+                       readiness: Readiness?) -> Target {
+        let planned = target(for: item, exercise: exercise, sessions: sessions)
+        guard let readiness, readiness.holdBack, exercise.loadType == .weighted,
+              let last = history(for: exercise.id, in: sessions).first,
+              let lastWeight = last.sets.map(\.weightKg).max(), lastWeight > 0,
+              let plannedWeight = planned.weightKg, plannedWeight > lastWeight else { return planned }
+        let best = last.sets.filter { $0.weightKg == lastWeight }.map(\.reps).max() ?? item.repMin
+        return Target(weightKg: lastWeight, repGoal: min(best, item.repMax),
+                      headline: "Stay at \(format(lastWeight)) kg today",
+                      detail: "You've earned \(format(plannedWeight)) kg, but your recovery score is \(readiness.score) today. Match last session and take the increase next time.")
+    }
+
     static func target(for item: SessionExercise, exercise: Exercise, sessions: [WorkoutSession]) -> Target {
         let past = history(for: exercise.id, in: sessions)
         let unit = exercise.loadType == .timed ? "sec" : "reps"

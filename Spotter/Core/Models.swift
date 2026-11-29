@@ -250,6 +250,13 @@ struct HealthSnapshot: Codable, Hashable {
     var dailySteps: Double?
     var dailyActiveEnergy: Double?
     var workoutsLast7Days: Int?
+    // Recovery signals, mostly from wearing an Apple Watch overnight.
+    var sleepLastNight: Double?
+    var hrvLastNight: Double?
+    var hrvBaseline: Double?
+    var restingHeartRateToday: Double?
+    var restingHeartRateBaseline: Double?
+    var activeEnergyYesterday: Double?
 
     var summaryLines: [String] {
         var out: [String] = []
