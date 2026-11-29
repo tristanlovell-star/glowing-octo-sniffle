@@ -4,7 +4,7 @@ name: Build
 
 on:
   push:
-    # Apex GP and Spend Pace have their own workflows (apexgp-build.yml, spendpace-build.yml).
+    # The other apps in this repo have their own workflows (apexgp-, spendpace-, schooltime-, spotter-).
     paths-ignore:
       - "ApexGP/**"
       - ".github/workflows/apexgp-*.yml"
@@ -12,6 +12,8 @@ on:
       - ".github/workflows/spendpace-*.yml"
       - "SchoolTimeMimic/**"
       - ".github/workflows/schooltime-*.yml"
+      - "Spotter/**"
+      - ".github/workflows/spotter-*.yml"
   workflow_dispatch:
 
 concurrency:
