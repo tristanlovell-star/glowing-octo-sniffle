@@ -18,6 +18,7 @@ struct SpotterApp: App {
             .tint(.orange)
             .task {
                 // A workout in progress survives the app being closed: pick its Health session back up.
+                if store.demoScreen == nil { WatchBridge.shared.activate(store: store) }
                 if store.data.activeSession != nil, store.demoScreen == nil { await LiveWorkout.shared.recover() }
                 await store.refreshHealth()
             }

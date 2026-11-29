@@ -79,7 +79,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Apple Health")
                 } footer: {
-                    Text("If you also record strength workouts on an Apple Watch, turn off saving here to avoid duplicates — Spotter still reads your heart rate from the Watch.")
+                    Text("With Spotter installed on your Apple Watch, starting a workout here starts it on the Watch too: it records heart rate and energy and saves the workout. Don't also start one in the Watch's Workout app, or you'll get two.")
                 }
 
                 Section {

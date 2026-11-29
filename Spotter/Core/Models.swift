@@ -147,6 +147,10 @@ struct LoggedSet: Codable, Identifiable, Hashable {
     var at = Date()
     /// The song playing in Apple Music when the set was logged, if any.
     var track: TrackInfo?
+    /// Highest heart rate during the set, from the Apple Watch.
+    var peakHR: Int?
+    /// How far the heart rate fell in the first minute of rest afterwards.
+    var recovery: Int?
 }
 
 enum Effort: Int, Codable, CaseIterable, Identifiable {
@@ -202,6 +206,11 @@ struct WorkoutSession: Codable, Identifiable, Hashable {
     var notes = ""
     var averageHeartRate: Double?
     var savedToHealth = false
+    /// Heart-rate timeline from the Apple Watch, when it recorded the workout.
+    var heart: [HeartPoint]?
+    var maxHeartRate: Double?
+    var activeEnergy: Double?
+    var usedWatch: Bool?
 
     var durationMinutes: Int {
         Int((endedAt ?? Date()).timeIntervalSince(startedAt) / 60)

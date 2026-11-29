@@ -275,6 +275,19 @@ enum Coach {
             }
         }
 
+        // Heart-rate recovery between sets, from the Apple Watch.
+        let heart = HeartStats.history(data.sessions)
+        if let trend = HeartStats.recoveryTrend(heart) {
+            let change = trend.recent - trend.before
+            if change >= 3 {
+                out.append(Insight(tone: .good, title: String(format: "Recovering faster between sets (+%.0f bpm)", change),
+                                   detail: String(format: "Your heart rate now drops %.0f bpm in the first minute of rest, up from %.0f. That's conditioning improving — you can trim rests on lighter exercises.", trend.recent, trend.before)))
+            } else if change <= -4 {
+                out.append(Insight(tone: .warning, title: String(format: "Slower recovery between sets (%.0f bpm)", change),
+                                   detail: String(format: "Your heart rate is dropping %.0f bpm in the first minute of rest, down from %.0f. Usually tiredness, poor sleep or a cold coming on — hold the weights steady and rest a little longer.", trend.recent, trend.before)))
+            }
+        }
+
         // Still on an unchecked preset list: programs and swaps are only as good as the equipment list.
         if let home = data.gyms.first(where: { $0.id == data.homeGymID }), !home.equipment.isEmpty,
            home.equipment.allSatisfy({ $0.photoFile == nil && $0.label.isEmpty }) {

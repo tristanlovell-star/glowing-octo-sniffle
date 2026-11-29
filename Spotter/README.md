@@ -24,6 +24,7 @@ your first walk-through).
 | **Apple Health** | Reads weight, resting heart rate, sleep, steps, VO2 max and workouts; saves each session as a strength workout; picks up your Apple Watch heart rate for the session. |
 | **Live in Fitness** | On iOS 26 or later the session runs as a live Apple Health workout from the moment you start, so it shows in Fitness and fills your rings as you go. On older versions it's saved when you finish. |
 | **Apple Music** | Play, pause and skip from the workout screen. Spotter notes what was playing for each set and, after a few sessions, shows which artists and genres go with your best lifting (Progress tab). |
+| **Apple Watch** | Start a workout on the phone and it starts on your Watch too. The Watch records heart rate and energy, shows the current exercise, taps your wrist when rest is over, and lets you log a set (reps with the crown, then effort) without getting your phone out. Spotter then tracks your peak heart rate per set and how fast it recovers between sets. |
 | **Travel mode** | Photograph a hotel gym and get a temporary program that mirrors your usual one with what's available. Your home program resumes where you left off. |
 
 ## The AI coach (optional)
@@ -88,6 +89,8 @@ Capabilities. Needs Xcode 15+ and iOS 17+. HealthKit needs a real iPhone.
 
 ```
 App/         App entry point, icon, HealthKit entitlement
+Watch/       Apple Watch app (records the workout, mirrors it to the phone)
+Shared/      Messages the phone and watch exchange
 Core/        Data model, exercise library, program builder, coaching logic,
              Claude API client, Apple Health, storage
 UI/          SwiftUI screens

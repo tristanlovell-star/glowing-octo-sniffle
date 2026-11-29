@@ -16,6 +16,7 @@ struct WorkoutView: View {
     @State private var showFinish = false
     @State private var confirmDiscard = false
     @ObservedObject private var music = MusicController.shared
+    @ObservedObject private var watch = WatchBridge.shared
 
     private var session: WorkoutSession? { store.data.activeSession }
     private var gym: Gym? { store.data.gyms.first { $0.id == session?.gymID } ?? store.activeGym }
@@ -90,6 +91,15 @@ struct WorkoutView: View {
                 RestAlert.prepare()
                 music.attach()
             }
+            watch.onLogSet = { reps, effort in
+                guard let item else { return }
+                logSet(item: item, reps: reps, effort: Effort(rawValue: effort) ?? .moderate)
+            }
+            watch.onSkipRest = {
+                restEnds = nil
+                RestAlert.cancel()
+            }
+            if let phoneState { watch.update(phoneState) }
             if let session, let firstOpen = session.exercises.firstIndex(where: { !$0.isDone }) {
                 select(firstOpen)
             } else {
@@ -99,6 +109,14 @@ struct WorkoutView: View {
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
             RestAlert.cancel()
+            watch.onLogSet = nil
+            watch.onSkipRest = nil
+        }
+        .onChange(of: phoneState) { _, state in
+            if let state { watch.update(state) }
+        }
+        .onChange(of: watch.connected) { _, _ in
+            if let phoneState { watch.update(phoneState) }
         }
         .task {
             // Lets screenshots open straight onto a sheet (demo mode only).
@@ -109,6 +127,21 @@ struct WorkoutView: View {
         }
     }
 
+    /// What the Apple Watch should be showing.
+    private var phoneState: PhoneState? {
+        guard let session, let item, let exercise = store.library[item.exerciseID] else { return nil }
+        return PhoneState(
+            dayName: session.dayName,
+            exercise: exercise.name,
+            load: exercise.loadType == .weighted && weight > 0 ? "\(Coach.format(weight)) kg" : "",
+            setNumber: min(item.sets.count + 1, max(item.targetSets, 1)),
+            targetSets: item.targetSets,
+            reps: reps,
+            unit: exercise.loadType == .timed ? "sec" : "reps",
+            restEnds: restEnds,
+            allDone: session.exercises.allSatisfy(\.isDone))
+    }
+
     // MARK: Main content
 
     private func content(session: WorkoutSession, item: SessionExercise, exercise: Exercise) -> some View {
@@ -116,6 +149,18 @@ struct WorkoutView: View {
         return ScrollView {
             VStack(spacing: 14) {
                 progressDots(session)
+
+                if watch.connected {
+                    HStack(spacing: 6) {
+                        Image(systemName: "applewatch").foregroundStyle(.secondary)
+                        Text("Recording on Apple Watch").foregroundStyle(.secondary)
+                        Spacer()
+                        Image(systemName: "heart.fill").foregroundStyle(.red)
+                        Text(watch.heartRate.map { "\($0) bpm" } ?? "– bpm").monospacedDigit().fontWeight(.semibold)
+                    }
+                    .font(.footnote)
+                    .padding(.horizontal, 4)
+                }
 
                 MusicBar(music: music)
 
@@ -300,9 +345,12 @@ struct WorkoutView: View {
         }
     }
 
-    private func logSet(item: SessionExercise) {
+    /// Logs a set with what's on screen, or with the reps and effort chosen on the watch.
+    private func logSet(item: SessionExercise, reps watchReps: Int? = nil, effort watchEffort: Effort? = nil) {
         guard store.data.activeSession?.exercises.indices.contains(current) == true else { return }
-        let logged = LoggedSet(weightKg: max(weight, 0), reps: reps, effort: effort, track: music.playingTrack)
+        if let watchReps { reps = watchReps }
+        let logged = LoggedSet(weightKg: max(weight, 0), reps: watchReps ?? reps, effort: watchEffort ?? effort,
+                               track: music.playingTrack)
         store.data.activeSession?.exercises[current].sets.append(logged)
         store.data.activeSession?.exercises[current].skipped = false
         UINotificationFeedbackGenerator().notificationOccurred(.success)
@@ -808,7 +856,15 @@ struct FinishSheet: View {
         if store.data.healthEnabled, let end = session.endedAt {
             let heartRate = await HealthKitManager.shared.averageHeartRate(from: session.startedAt, to: end)
             var saved = false
-            if LiveWorkout.shared.isRunning {
+            if WatchBridge.shared.finish(save: store.data.saveWorkoutsToHealth) {
+                // The watch recorded it and saves it to Health itself.
+                saved = store.data.saveWorkoutsToHealth
+                LiveWorkout.shared.discard()
+            } else if session.usedWatch == true {
+                // The watch was recording but has dropped out of reach; it saves when ended on the wrist.
+                saved = store.data.saveWorkoutsToHealth
+                LiveWorkout.shared.discard()
+            } else if LiveWorkout.shared.isRunning {
                 // The workout has been live in Fitness since it started; close it off.
                 if store.data.saveWorkoutsToHealth {
                     saved = await LiveWorkout.shared.finish(at: end)
@@ -820,7 +876,7 @@ struct FinishSheet: View {
                 saved = await HealthKitManager.shared.save(session)
             }
             store.updateSession(session.id) { stored in
-                stored.averageHeartRate = heartRate
+                if stored.averageHeartRate == nil { stored.averageHeartRate = heartRate }
                 stored.savedToHealth = saved
             }
             await store.refreshHealth()

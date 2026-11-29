@@ -233,6 +233,38 @@ final class SpotterTests: XCTestCase {
         XCTAssertNil(old.track)
     }
 
+    func testHeartRateIsTurnedIntoPeaksAndRecovery() throws {
+        var item = SessionExercise(exerciseID: "Leg_Press", targetSets: 2, repMin: 8, repMax: 12, restSeconds: 90)
+        let start = Date().addingTimeInterval(-3600)
+        // Two sets, logged at 2:00 and 5:00.
+        item.sets = [LoggedSet(weightKg: 100, reps: 10, effort: .hard, at: start.addingTimeInterval(120)),
+                     LoggedSet(weightKg: 100, reps: 9, effort: .hard, at: start.addingTimeInterval(300))]
+        var session = WorkoutSession(dayName: "A", gymID: UUID(), gymName: "Gym", exercises: [item])
+        session.startedAt = start
+        session.endedAt = start.addingTimeInterval(600)
+        // Heart rate climbs to 150 as each set ends, then falls 1 bpm every 2 seconds down to 100.
+        session.heart = stride(from: 0, to: 600, by: 5).map { t in
+            let sinceSet = [120, 300].filter { $0 <= t }.map { t - $0 }.min()
+            let bpm = sinceSet.map { max(150 - $0 / 2, 100) } ?? 100
+            return HeartPoint(t: t, b: bpm)
+        }
+        HeartStats.annotate(&session)
+        XCTAssertEqual(session.maxHeartRate, 150)
+        XCTAssertEqual(session.exercises[0].sets[0].peakHR, 150)
+        XCTAssertEqual(session.exercises[0].sets[0].recovery, 30)
+        let history = HeartStats.history([session])
+        XCTAssertEqual(history.count, 1)
+        XCTAssertNil(history[0].recovery, "two sets is too few to average")
+        // The demo data improves recovery week on week, which the trend should pick up.
+        let demo = DemoData.make(library: library)
+        let trend = try XCTUnwrap(HeartStats.recoveryTrend(HeartStats.history(demo.sessions)))
+        XCTAssertGreaterThan(trend.recent, trend.before)
+        for line in HeartStats.coachLines(demo.sessions, library: library) { print("SPOTTER| heart: \(line)") }
+        // The watch messages survive a round trip.
+        let message = LinkMessage(log: WatchSetLog(reps: 9, effort: 9))
+        XCTAssertEqual(LinkMessage.decode(try XCTUnwrap(message.encoded()))?.log, message.log)
+    }
+
     func testInsightsAfterTraining() {
         let data = DemoData.make(library: library)
         let insights = Coach.insights(data: data, library: library)

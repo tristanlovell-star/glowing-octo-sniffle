@@ -218,8 +218,8 @@ final class AppStore: ObservableObject {
         }
         data.activeSession = WorkoutSession(programID: program.id, dayName: day.name, gymID: gym.id,
                                             gymName: gym.name, exercises: items)
-        if persists, data.healthEnabled, data.saveWorkoutsToHealth, let started = data.activeSession?.startedAt {
-            Task { await LiveWorkout.shared.start(at: started) }
+        if persists, data.healthEnabled, let started = data.activeSession?.startedAt {
+            Task { await WorkoutHealth.begin(at: started, store: self) }
         }
     }
 
@@ -228,6 +228,7 @@ final class AppStore: ObservableObject {
         session.endedAt = Date()
         session.overallEffort = overallEffort
         session.notes = notes
+        HeartStats.annotate(&session)
         data.sessions.append(session)
         data.activeSession = nil
         if let programID = session.programID {
@@ -248,6 +249,7 @@ final class AppStore: ObservableObject {
     func discardWorkout() {
         data.activeSession = nil
         LiveWorkout.shared.discard()
+        WatchBridge.shared.finish(save: false)
     }
 
     func updateSession(_ id: UUID, _ change: (inout WorkoutSession) -> Void) {
@@ -295,6 +297,12 @@ final class AppStore: ObservableObject {
             }
         }
 
+        let heartLines = HeartStats.coachLines(data.sessions, library: library)
+        if !heartLines.isEmpty {
+            lines.append("\nHEART RATE FROM APPLE WATCH (hrNNN after a set in the log is its peak heart rate)")
+            lines.append(contentsOf: heartLines)
+        }
+
         let music = MusicStats.coachLines(MusicStats.summarise(sessions: data.sessions, library: library))
         if !music.isEmpty {
             lines.append("\nMUSIC AND PERFORMANCE (each set scored against their previous best on that exercise)")
@@ -310,13 +318,17 @@ final class AppStore: ObservableObject {
                 var header = "\(formatter.string(from: session.startedAt)) — \(session.dayName) at \(session.gymName), \(session.durationMinutes) min"
                 if let effort = session.overallEffort { header += ", overall effort \(effort)/10" }
                 if let hr = session.averageHeartRate { header += String(format: ", avg HR %.0f", hr) }
+                if let peak = session.maxHeartRate { header += String(format: ", peak HR %.0f", peak) }
+                if let energy = session.activeEnergy { header += String(format: ", %.0f kcal", energy) }
                 lines.append(header)
                 for item in session.exercises {
                     if item.skipped && item.sets.isEmpty {
                         lines.append("  \(library.name(item.exerciseID)): skipped")
                         continue
                     }
-                    let sets = item.sets.map { "\(Coach.format($0.weightKg))x\($0.reps)@\($0.effort.rawValue)" }.joined(separator: " ")
+                    let sets = item.sets.map { set in
+                        "\(Coach.format(set.weightKg))x\(set.reps)@\(set.effort.rawValue)" + (set.peakHR.map { " hr\($0)" } ?? "")
+                    }.joined(separator: " ")
                     var line = "  \(library.name(item.exerciseID)): \(sets)"
                     if let replaced = item.replacedExerciseID { line += " (swapped in for \(library.name(replaced)))" }
                     lines.append(line)

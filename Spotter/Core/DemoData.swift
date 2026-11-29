@@ -24,6 +24,7 @@ enum DemoData {
             let start = now.addingTimeInterval(-Double(9 - index) * 2.3 * 86400)
             let cycle = index / program.days.count
             var items: [SessionExercise] = []
+            var setTimes: [Double] = []
             for planned in day.exercises {
                 guard let exercise = library[planned.exerciseID] else { continue }
                 var item = SessionExercise(exerciseID: planned.exerciseID, targetSets: planned.sets, repMin: planned.repMin,
@@ -35,7 +36,8 @@ enum DemoData {
                     let reps = min(planned.repMin + cycle + (set == 0 ? 2 : 0), planned.repMax)
                     item.sets.append(LoggedSet(weightKg: base + step * Double(cycle), reps: reps,
                                                effort: efforts[min(set, efforts.count - 1)],
-                                               at: start.addingTimeInterval(Double(set) * 150)))
+                                               at: start.addingTimeInterval(120 + Double(setTimes.count) * 170)))
+                    setTimes.append(120 + Double(setTimes.count) * 170)
                 }
                 items.append(item)
             }
@@ -44,8 +46,17 @@ enum DemoData {
             session.startedAt = start
             session.endedAt = start.addingTimeInterval(54 * 60)
             session.overallEffort = 7
-            session.averageHeartRate = 118
             session.savedToHealth = true
+            // A plausible watch heart-rate trace: a spike at each set that settles a little faster each week.
+            let settle = 60.0 - Double(index) * 3
+            session.heart = stride(from: 0.0, to: 54 * 60, by: 5).map { t in
+                let last = setTimes.last { $0 <= t + 20 }
+                let bpm = last.map { 104 + 44 * exp(-max(t - $0, 0) / settle) } ?? 98
+                return HeartPoint(t: Int(t), b: Int(bpm.rounded()))
+            }
+            session.usedWatch = true
+            session.activeEnergy = 310 + Double(index) * 6
+            HeartStats.annotate(&session)
             data.sessions.append(session)
         }
         program.nextDay = 9 % program.days.count

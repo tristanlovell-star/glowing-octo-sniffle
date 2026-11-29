@@ -64,6 +64,7 @@ struct ProgressScreen: View {
                         tiles
                         frequencyChart
                         liftChart
+                        heartCard
                         musicCard
                         history
                     }
@@ -149,6 +150,70 @@ struct ProgressScreen: View {
                           systemImage: change >= 0 ? "arrow.up.right" : "arrow.down.right")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(change >= 0 ? Color.green : Color.orange)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var heartCard: some View {
+        let past = HeartStats.history(sessions)
+        Card {
+            Label("Heart rate", systemImage: "heart.fill")
+                .font(.headline)
+                .labelStyle(TintedIconLabel(color: .red))
+            if past.isEmpty {
+                Text("With Spotter on your Apple Watch, each workout records your heart rate. You'll see how hard each session was and how quickly your heart settles between sets — a good sign of conditioning and of how fresh you are.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                Chart {
+                    ForEach(past) { point in
+                        LineMark(x: .value("Date", point.date), y: .value("bpm", point.peak), series: .value("Kind", "Peak"))
+                            .foregroundStyle(Color.red)
+                        LineMark(x: .value("Date", point.date), y: .value("bpm", point.average), series: .value("Kind", "Average"))
+                            .foregroundStyle(Color.orange)
+                        PointMark(x: .value("Date", point.date), y: .value("bpm", point.peak)).foregroundStyle(Color.red)
+                        PointMark(x: .value("Date", point.date), y: .value("bpm", point.average)).foregroundStyle(Color.orange)
+                    }
+                }
+                .chartYScale(domain: .automatic(includesZero: false))
+                .frame(height: 150)
+                HStack(spacing: 14) {
+                    Label("Peak", systemImage: "circle.fill").labelStyle(TintedIconLabel(color: .red))
+                    Label("Average", systemImage: "circle.fill").labelStyle(TintedIconLabel(color: .orange))
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+                if let latest = past.last?.recovery {
+                    Divider()
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("Recovery between sets").font(.subheadline)
+                        Spacer()
+                        Text(String(format: "%.0f bpm", latest)).font(.title3.bold().monospacedDigit())
+                    }
+                    if let trend = HeartStats.recoveryTrend(past) {
+                        Text(String(format: "Average drop in the first minute of rest. Last three sessions: %.0f bpm; the three before: %.0f. Bigger is better.", trend.recent, trend.before))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("How far your heart rate falls in the first minute of rest after a set, averaged over the last session. Bigger is better; a trend appears after six sessions.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                let peaks = HeartStats.exercisePeaks(sessions, library: store.library).prefix(3)
+                if !peaks.isEmpty {
+                    Divider()
+                    Text("Hardest on your heart").font(.subheadline)
+                    ForEach(Array(peaks.enumerated()), id: \.offset) { _, row in
+                        HStack {
+                            Text(row.name).font(.footnote)
+                            Spacer()
+                            Text(String(format: "%.0f bpm peak", row.peak)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                        }
+                    }
                 }
             }
         }
@@ -266,6 +331,12 @@ struct SessionDetailView: View {
                 LabeledContent("Duration", value: "\(session.durationMinutes) min")
                 LabeledContent("Volume", value: "\(Int(session.totalVolumeKg)) kg")
                 if let effort = session.overallEffort { LabeledContent("Overall effort", value: "\(effort)/10") }
+                if let peak = session.maxHeartRate {
+                    LabeledContent("Peak heart rate", value: String(format: "%.0f bpm", peak))
+                }
+                if let energy = session.activeEnergy {
+                    LabeledContent("Active energy", value: String(format: "%.0f kcal", energy))
+                }
                 if let heartRate = session.averageHeartRate {
                     LabeledContent("Average heart rate", value: String(format: "%.0f bpm", heartRate))
                 }
@@ -283,6 +354,9 @@ struct SessionDetailView: View {
                             Text(store.library[item.exerciseID]?.loadType == .weighted
                                  ? "\(Coach.format(set.weightKg)) kg × \(set.reps)" : "\(set.reps)")
                                 .monospacedDigit()
+                            if let peak = set.peakHR {
+                                Label("\(peak)", systemImage: "heart.fill").font(.caption).foregroundStyle(.red).labelStyle(.titleAndIcon)
+                            }
                             Text(set.effort.title).font(.caption).foregroundStyle(.secondary).frame(width: 44, alignment: .trailing)
                         }
                     }
