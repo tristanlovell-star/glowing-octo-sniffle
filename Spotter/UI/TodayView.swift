@@ -49,7 +49,7 @@ struct TodayView: View {
                     } else if store.data.healthEnabled {
                         Card {
                             Label("Recovery score", systemImage: "bolt.heart").font(.headline)
-                            Text("Not enough data yet. Wear your Apple Watch to bed for a few nights and Spotter will rate your recovery each morning from sleep, heart-rate variability and resting heart rate.")
+                            Text("Not enough data yet. Spotter rates your recovery each day from last night's sleep (from your Watch or any sleep app that saves to Health), heart-rate variability and resting heart rate. It needs at least two of the three.")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                         }

@@ -63,8 +63,10 @@ struct HealthKitManager {
         let bpm = HKUnit.count().unitDivided(by: .minute())
         let ms = HKUnit.secondUnit(with: .milli)
         snap.sleepLastNight = await asleepHours(from: lastEvening, to: now)
-        snap.hrvLastNight = await average(.heartRateVariabilitySDNN, unit: ms, from: lastEvening, to: now)
-        snap.hrvBaseline = await average(.heartRateVariabilitySDNN, unit: ms, from: monthAgo, to: lastEvening)
+        // The last 24 hours rather than just overnight, so it also works if the Watch comes off at night.
+        let dayAgo = now.addingTimeInterval(-24 * 3600)
+        snap.hrvLastNight = await average(.heartRateVariabilitySDNN, unit: ms, from: dayAgo, to: now)
+        snap.hrvBaseline = await average(.heartRateVariabilitySDNN, unit: ms, from: monthAgo, to: dayAgo)
         snap.restingHeartRateToday = await average(.restingHeartRate, unit: bpm, from: yesterday, to: now)
         snap.restingHeartRateBaseline = await average(.restingHeartRate, unit: bpm, from: monthAgo, to: yesterday)
         snap.activeEnergyYesterday = await sum(.activeEnergyBurned, unit: .kilocalorie(), from: yesterday, to: today)
@@ -126,7 +128,10 @@ struct HealthKitManager {
             HKCategoryValueSleepAnalysis.asleepREM.rawValue,
         ]
         // Merge overlapping intervals so a watch and a phone both recording don't double-count.
-        let intervals = samples.filter { asleep.contains($0.value) }
+        // Some sleep apps only record time in bed, not sleep stages. Use that when it's all there is.
+        let hasStages = samples.contains { asleep.contains($0.value) }
+        let counted = hasStages ? asleep : [HKCategoryValueSleepAnalysis.inBed.rawValue]
+        let intervals = samples.filter { counted.contains($0.value) }
             .map { (start: $0.startDate, end: $0.endDate) }
             .sorted { $0.start < $1.start }
         guard var current = intervals.first else { return nil }
