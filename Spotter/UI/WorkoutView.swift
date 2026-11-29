@@ -55,6 +55,7 @@ struct WorkoutView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Finish") { showFinish = true }.fontWeight(.semibold)
                 }
+                KeyboardDoneButton()
             }
             .confirmationDialog("Discard this workout?", isPresented: $confirmDiscard, titleVisibility: .visible) {
                 Button("Discard workout", role: .destructive) { store.discardWorkout() }
@@ -243,6 +244,7 @@ struct WorkoutView: View {
             }
             .padding(16)
         }
+        .scrollDismissesKeyboard(.immediately)
     }
 
     private func progressDots(_ session: WorkoutSession) -> some View {
@@ -348,6 +350,7 @@ struct WorkoutView: View {
     /// Logs a set with what's on screen, or with the reps and effort chosen on the watch.
     private func logSet(item: SessionExercise, reps watchReps: Int? = nil, effort watchEffort: Effort? = nil) {
         guard store.data.activeSession?.exercises.indices.contains(current) == true else { return }
+        hideKeyboard()
         if let watchReps { reps = watchReps }
         let logged = LoggedSet(weightKg: max(weight, 0), reps: watchReps ?? reps, effort: watchEffort ?? effort,
                                track: music.playingTrack)
@@ -540,6 +543,7 @@ private struct NumberStepper: View {
         VStack(spacing: 4) {
             HStack(spacing: 0) {
                 Button {
+                    hideKeyboard()
                     value = max(value - step, 0)
                 } label: {
                     Image(systemName: "minus").frame(width: 40, height: 48)
@@ -550,6 +554,7 @@ private struct NumberStepper: View {
                     .font(.title2.weight(.bold).monospacedDigit())
                     .frame(maxWidth: .infinity)
                 Button {
+                    hideKeyboard()
                     value += step
                 } label: {
                     Image(systemName: "plus").frame(width: 40, height: 48)

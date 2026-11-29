@@ -23,6 +23,7 @@ struct SettingsView: View {
                         .background(Color(.systemGroupedBackground))
                         .navigationTitle("About you")
                         .navigationBarTitleDisplayMode(.inline)
+                        .toolbar { KeyboardDoneButton() }
                         .onDisappear { profileChanged = true }
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {

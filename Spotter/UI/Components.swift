@@ -193,6 +193,22 @@ struct PhotoSourceButtons: View {
 
 // MARK: - Small helpers
 
+/// Puts the keyboard away, whichever field has it.
+@MainActor
+func hideKeyboard() {
+    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+}
+
+/// A "Done" button above the keyboard. Number pads have no return key, so without this they never go away.
+struct KeyboardDoneButton: ToolbarContent {
+    var body: some ToolbarContent {
+        ToolbarItemGroup(placement: .keyboard) {
+            Spacer()
+            Button("Done") { hideKeyboard() }.fontWeight(.semibold)
+        }
+    }
+}
+
 struct Pill: View {
     var text: String
     var color: Color = .orange

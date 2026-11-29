@@ -36,6 +36,7 @@ struct OnboardingView: View {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                KeyboardDoneButton()
                 if step != .welcome && !building {
                     ToolbarItem(placement: .topBarLeading) {
                         Button {
