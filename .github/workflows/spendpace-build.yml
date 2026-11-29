@@ -1,0 +1,64 @@
+# Tests the Spend Pace budget maths and compiles the app and widget whenever they change.
+# No signing or secrets needed — this just proves the numbers and the code hold up.
+name: Spend Pace Build
+
+on:
+  push:
+    paths:
+      - "SpendPace/**"
+      - ".github/workflows/spendpace-build.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: spendpace-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    # The budget engine is plain Swift, so its tests run on a cheap Linux machine.
+    runs-on: ubuntu-latest
+    container: swift:6.0
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: SpendPace
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit tests
+        run: swift test
+
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: SpendPace
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: ../.github/scripts/select-xcode.sh
+
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build for iOS Simulator (app and widget)
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project SpendPace.xcodeproj \
+            -scheme SpendPace \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO \
+            | tee build.log | grep -E "error:|warning: .*(deprecated|unavailable)|BUILD (SUCCEEDED|FAILED)|\*\* " || true
+          grep -q "BUILD SUCCEEDED" build.log
+
+      - name: Upload build log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: spendpace-build-log
+          path: SpendPace/build.log

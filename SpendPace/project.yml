@@ -1,0 +1,100 @@
+# Spend Pace — an iPhone widget that tracks the pay month against PocketSmith.
+# Generate the Xcode project with XcodeGen (run from this SpendPace folder):
+#   brew install xcodegen
+#   xcodegen generate
+#   open SpendPace.xcodeproj
+#
+# Before running on a real iPhone, change BASE_BUNDLE_ID below to something
+# unique to you (e.g. com.yourname.spendpace) and pick your Team in Xcode.
+
+name: SpendPace
+
+options:
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    BASE_BUNDLE_ID: com.example.spendpace
+    MARKETING_VERSION: "1.0"
+    # Bump this for every upload to App Store Connect (each build number must be unique).
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: ""
+
+targets:
+  SpendPace:
+    type: application
+    platform: iOS
+    sources:
+      - App
+      - Core
+      - Shared
+      - path: Privacy/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Spend Pace
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        LSApplicationCategoryType: public.app-category.finance
+        NSFaceIDUsageDescription: "Spend Pace uses Face ID before it shows dollar amounts."
+        # The app and widget share the PocketSmith key and saved numbers through this Keychain group.
+        SpendPaceKeychainGroup: $(AppIdentifierPrefix)$(BASE_BUNDLE_ID).shared
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+    entitlements:
+      path: App/SpendPace.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)$(BASE_BUNDLE_ID).shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(BASE_BUNDLE_ID)
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    dependencies:
+      - target: SpendPaceWidgetExtension
+
+  SpendPaceWidgetExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Widget
+      - Core
+      - Shared
+      - path: Privacy/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    info:
+      path: Widget/Info.plist
+      properties:
+        CFBundleDisplayName: Spend Pace
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        SpendPaceKeychainGroup: $(AppIdentifierPrefix)$(BASE_BUNDLE_ID).shared
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Widget/SpendPaceWidget.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)$(BASE_BUNDLE_ID).shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(BASE_BUNDLE_ID).widgets
+        TARGETED_DEVICE_FAMILY: "1"
+
+schemes:
+  SpendPace:
+    build:
+      targets:
+        SpendPace: all
+    run:
+      config: Debug
+    archive:
+      config: Release

@@ -1,5 +1,9 @@
 # Bus Times
 
+> This repo also holds two other apps, each in its own folder with its own README:
+> [Spend Pace](SpendPace/README.md), an iPhone widget that tracks the pay month
+> against PocketSmith, and [Apex GP](ApexGP/README.md), an Apple TV racing game.
+
 An iPhone widget and Apple Watch complication that show the next buses at a
 Translink (South East Queensland) stop, plus **when you need to leave** to
 catch each one.
