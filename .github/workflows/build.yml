@@ -10,6 +10,8 @@ on:
       - ".github/workflows/apexgp-*.yml"
       - "SpendPace/**"
       - ".github/workflows/spendpace-*.yml"
+      - "SchoolTimeMimic/**"
+      - ".github/workflows/schooltime-*.yml"
   workflow_dispatch:
 
 concurrency:
