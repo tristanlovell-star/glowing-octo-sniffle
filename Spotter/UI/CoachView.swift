@@ -66,7 +66,7 @@ struct CoachView: View {
             VStack(spacing: 16) {
                 Card {
                     Label("AI coach is off", systemImage: "sparkles").font(.headline)
-                    Text("Add a Claude API key in Settings (the gear on the Today tab) to chat with a coach who knows your program, your gym and your training log, and can look at photos of machines you're unsure about.")
+                    Text("Add a Claude API key in Settings (the gear at the top of the Today tab) to chat with a coach who knows your program, your gym and your training log, and can look at photos of machines you're unsure about.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }

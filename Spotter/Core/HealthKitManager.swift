@@ -15,7 +15,7 @@ struct HealthKitManager {
             HKQuantityType(.bodyMass), HKQuantityType(.height), HKQuantityType(.restingHeartRate),
             HKQuantityType(.heartRate), HKQuantityType(.vo2Max), HKQuantityType(.stepCount),
             HKQuantityType(.activeEnergyBurned), HKCategoryType(.sleepAnalysis),
-            HKQuantityType(.heartRateVariabilitySDNN),
+            HKQuantityType(.heartRateVariabilitySDNN), HKQuantityType(.basalEnergyBurned),
             HKObjectType.workoutType(), HKCharacteristicType(.dateOfBirth),
         ]
     }
@@ -36,6 +36,26 @@ struct HealthKitManager {
     }
 
     // MARK: Reading
+
+    /// Active and resting energy for each of the last `days` days, today included (so far).
+    func energyHistory(days: Int = 21) async -> [DayEnergy] {
+        guard isAvailable else { return [] }
+        let calendar = Calendar.current
+        let now = Date()
+        let today = calendar.startOfDay(for: now)
+        var out: [DayEnergy] = []
+        for back in (0..<days).reversed() {
+            guard let start = calendar.date(byAdding: .day, value: -back, to: today),
+                  let next = calendar.date(byAdding: .day, value: 1, to: start) else { continue }
+            let end = min(next, now)
+            let active = await sum(.activeEnergyBurned, unit: .kilocalorie(), from: start, to: end) ?? 0
+            let resting = await sum(.basalEnergyBurned, unit: .kilocalorie(), from: start, to: end)
+            if active > 0 || resting != nil {
+                out.append(DayEnergy(day: start, active: active, resting: resting.flatMap { $0 > 0 ? $0 : nil }))
+            }
+        }
+        return out
+    }
 
     func snapshot() async -> HealthSnapshot {
         var snap = HealthSnapshot()

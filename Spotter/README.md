@@ -26,6 +26,7 @@ your first walk-through).
 | **Apple Music** | Play, pause and skip from the workout screen. Spotter notes what was playing for each set and, after a few sessions, shows which artists and genres go with your best lifting (Progress tab). |
 | **Apple Watch** | Start a workout on the phone and it starts on your Watch too. The Watch records heart rate and energy, shows the current exercise, taps your wrist when rest is over, and lets you log a set (reps with the crown, then effort) without getting your phone out. Spotter then tracks your peak heart rate per set and how fast it recovers between sets. |
 | **Recovery score** | Each day, a 0–100 score from last night's sleep, heart-rate variability and resting heart rate against your own 30-day normal, plus recent training. On a run-down day Spotter holds weight increases back. Sleep can come from an Apple Watch or any sleep app that saves to Health. |
+| **Food diary** | Log meals by photo, by describing them, or by typing calories in. The AI coach estimates calories, protein, carbs and fat item by item; you correct anything and say how much you ate. Shows eaten vs a target set from your goal, and active and resting calories burned from Apple Health. |
 | **Travel mode** | Photograph a hotel gym and get a temporary program that mirrors your usual one with what's available. Your home program resumes where you left off. |
 
 ## The AI coach (optional)

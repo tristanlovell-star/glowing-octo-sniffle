@@ -304,6 +304,78 @@ struct ClaudeClient {
         return Program(name: draft.name, gymID: gym.id, days: days, rationale: draft.rationale, source: .ai)
     }
 
+    // MARK: - Food estimates
+
+    struct FoodEstimate: Decodable {
+        struct Item: Decodable {
+            var name: String
+            var portion: String
+            var calories: Int
+            var protein: Int
+            var carbs: Int
+            var fat: Int
+        }
+        var name: String
+        var items: [Item]
+        var confidence: String
+        var note: String
+    }
+
+    /// Estimates the calories and macros in a meal from a photo, a description, or both.
+    func estimateFood(photo: Data?, description: String) async throws -> FoodEstimate {
+        var content: [[String: Any]] = []
+        if let photo { content.append(Self.imageBlock(photo)) }
+        let said = description.trimmingCharacters(in: .whitespacesAndNewlines)
+        content.append(Self.textBlock("""
+        \(photo == nil ? "I ate this:" : "This is a photo of what I'm eating.") \(said.isEmpty ? "" : "\n\nMy description: \(said)")
+
+        Estimate the energy and macronutrients for a food diary. I'm in Australia, so assume Australian \
+        products, serving sizes and metric units; convert to kilocalories (not kilojoules).
+
+        Break it into the separate foods or components you can identify (a plate of steak, chips and salad is \
+        three items; a flat white is one). For each give:
+        - name: the food, plainly
+        - portion: your estimate of the amount, e.g. "about 180 g", "1 cup cooked", "2 slices"
+        - calories: kcal for that amount, as a whole number
+        - protein, carbs, fat: grams for that amount, as whole numbers
+
+        Use what you can see or what I said about size, and where the amount isn't clear assume a typical \
+        single serving. Count cooking fats, dressings, sauces and drinks when they're visible or mentioned; \
+        restaurant and takeaway food usually carries more oil than home cooking. If my description gives an \
+        amount or brand, trust it over the photo.
+
+        "name" at the top level is a short title for the whole meal for my diary (e.g. "Chicken burrito bowl"). \
+        "confidence" is how sure you are of the total: high when amounts are stated or it's a packaged item, \
+        medium for a clear photo of ordinary food, low when portions or hidden ingredients are a guess. \
+        "note" is one short sentence on the biggest source of uncertainty, or what would tighten the estimate \
+        (empty if confidence is high).
+        """))
+
+        let schema = Schema.object([
+            "name": Schema.string,
+            "items": Schema.array(Schema.object([
+                "name": Schema.string,
+                "portion": Schema.string,
+                "calories": Schema.integer,
+                "protein": Schema.integer,
+                "carbs": Schema.integer,
+                "fat": Schema.integer,
+            ])),
+            "confidence": Schema.oneOf(["low", "medium", "high"]),
+            "note": Schema.string,
+        ])
+
+        let text = try await send(
+            system: "You estimate calories and macronutrients for a personal food diary. Be realistic rather than conservative: people under-count, so don't shave numbers down.",
+            messages: [Self.userMessage(content)],
+            schema: schema, effort: "medium")
+        guard let data = text.data(using: .utf8),
+              let estimate = try? JSONDecoder().decode(FoodEstimate.self, from: data), !estimate.items.isEmpty else {
+            throw ClaudeError.badResponse
+        }
+        return estimate
+    }
+
     // MARK: - Coach chat
 
     /// Continues the coach conversation. Photos attached to the most recent messages are included.

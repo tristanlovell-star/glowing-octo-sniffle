@@ -12,6 +12,8 @@ final class AppStore: ObservableObject {
 
     /// Which tab is showing (0 Today, 1 Program, 2 Progress, 3 Coach, 4 Equipment). Not saved.
     @Published var selectedTab = 0
+    /// Whether the equipment guide is showing (it opens from the Today screen). Not saved.
+    @Published var showEquipment = false
     /// A question queued up for the coach from elsewhere in the app. Not saved.
     @Published var coachDraft: CoachDraft?
 
@@ -96,8 +98,9 @@ final class AppStore: ObservableObject {
     }
 
     private func applyDemoScreen(_ screen: String?) {
-        let tabs = ["today": 0, "program": 1, "progress": 2, "coach": 3, "equipment": 4]
+        let tabs = ["today": 0, "program": 1, "food": 2, "progress": 3, "coach": 4]
         if let screen, let tab = tabs[screen] { selectedTab = tab }
+        if screen == "equipment" { showEquipment = true }
         if screen == "travel" {
             var hotel = Gym(name: "Hotel gym, Sydney", kind: .travel)
             for type in GymPreset.hotel.equipment { hotel.add(type) }
@@ -164,7 +167,8 @@ final class AppStore: ObservableObject {
 
     func askCoach(_ text: String, photoFile: String? = nil) {
         coachDraft = CoachDraft(text: text, photoFile: photoFile)
-        selectedTab = 3
+        showEquipment = false
+        selectedTab = 4
     }
 
     func resetEverything() {
@@ -266,6 +270,24 @@ final class AppStore: ObservableObject {
         Recovery.assess(health: data.health, sessions: data.sessions)
     }
 
+    // MARK: Food
+
+    var nutritionTargets: Nutrition.Targets {
+        Nutrition.targets(profile: data.profile, settings: data.nutrition, energy: data.energy)
+    }
+
+    func saveFood(_ entry: FoodEntry) {
+        if let index = data.food.firstIndex(where: { $0.id == entry.id }) {
+            data.food[index] = entry
+        } else {
+            data.food.append(entry)
+        }
+    }
+
+    func deleteFood(_ entry: FoodEntry) {
+        data.food.removeAll { $0.id == entry.id }
+    }
+
     // MARK: Coach context
 
     /// A plain-text briefing about the user for the AI coach.
@@ -312,6 +334,12 @@ final class AppStore: ObservableObject {
         if !heartLines.isEmpty {
             lines.append("\nHEART RATE FROM APPLE WATCH (hrNNN after a set in the log is its peak heart rate)")
             lines.append(contentsOf: heartLines)
+        }
+
+        let nutrition = Nutrition.coachLines(food: data.food, energy: data.energy, profile: p, settings: data.nutrition)
+        if !nutrition.isEmpty {
+            lines.append("\nFOOD LOG")
+            lines.append(contentsOf: nutrition)
         }
 
         let music = MusicStats.coachLines(MusicStats.summarise(sessions: data.sessions, library: library))

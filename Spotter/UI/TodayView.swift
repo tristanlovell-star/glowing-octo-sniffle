@@ -97,12 +97,19 @@ struct TodayView: View {
             .background(Color(.systemGroupedBackground))
             .navigationTitle(greeting)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button {
+                        store.showEquipment = true
+                    } label: {
+                        Image(systemName: "dumbbell")
+                    }
+                    .accessibilityLabel("Equipment guide")
                     Button {
                         showSettings = true
                     } label: {
                         Image(systemName: "gearshape")
                     }
+                    .accessibilityLabel("Settings")
                 }
             }
             .sheet(isPresented: $showSettings) {

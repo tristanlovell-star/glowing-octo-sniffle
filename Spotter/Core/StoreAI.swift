@@ -78,6 +78,7 @@ extension AppStore {
         _ = await HealthKitManager.shared.requestAccess()
         let snap = await HealthKitManager.shared.snapshot()
         data.health = snap
+        data.energy = await HealthKitManager.shared.energyHistory()
         if data.profile.weightKg == nil, let weight = snap.weightKg { data.profile.weightKg = (weight * 10).rounded() / 10 }
         if data.profile.heightCm == nil, let height = snap.heightCm { data.profile.heightCm = height.rounded() }
         if data.profile.age == nil, let age = snap.age { data.profile.age = age }

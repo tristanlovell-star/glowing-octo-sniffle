@@ -54,6 +54,9 @@ struct EquipmentView: View {
             .searchable(text: $search, prompt: "Find a machine")
             .navigationTitle("Equipment")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Done") { store.showEquipment = false }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Edit gym") { editingGym = store.activeGym }
                         .disabled(store.activeGym == nil)

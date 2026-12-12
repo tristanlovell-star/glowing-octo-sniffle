@@ -287,6 +287,10 @@ struct AppData: Codable {
     var health: HealthSnapshot?
     var healthEnabled = false
     var saveWorkoutsToHealth = true
+    var food: [FoodEntry] = []
+    var nutrition = NutritionSettings()
+    /// Energy burned per day for the last few weeks, refreshed from Apple Health.
+    var energy: [DayEnergy] = []
 
     init() {}
 
@@ -305,5 +309,8 @@ struct AppData: Codable {
         health = try c.decodeIfPresent(HealthSnapshot.self, forKey: .health)
         healthEnabled = try c.decodeIfPresent(Bool.self, forKey: .healthEnabled) ?? false
         saveWorkoutsToHealth = try c.decodeIfPresent(Bool.self, forKey: .saveWorkoutsToHealth) ?? true
+        food = try c.decodeIfPresent([FoodEntry].self, forKey: .food) ?? []
+        nutrition = try c.decodeIfPresent(NutritionSettings.self, forKey: .nutrition) ?? NutritionSettings()
+        energy = try c.decodeIfPresent([DayEnergy].self, forKey: .energy) ?? []
     }
 }

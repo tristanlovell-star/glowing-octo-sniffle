@@ -62,6 +62,37 @@ enum DemoData {
         program.nextDay = 9 % program.days.count
         data.programs = [program]
 
+        // A fortnight of burn figures and a few days of food.
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: now)
+        data.energy = (0..<14).reversed().compactMap { back in
+            guard let day = calendar.date(byAdding: .day, value: -back, to: today) else { return nil }
+            let scale = back == 0 ? 0.6 : 1.0
+            return DayEnergy(day: day, active: (460 + Double((back * 37) % 160)) * scale, resting: 1790 * scale)
+        }
+        func meal(_ name: String, _ meal: Meal, _ hour: Int, _ daysAgo: Int, _ items: [FoodItem]) -> FoodEntry {
+            let date = calendar.date(byAdding: .hour, value: hour, to: calendar.date(byAdding: .day, value: -daysAgo, to: today) ?? today) ?? now
+            return FoodEntry(date: date, meal: meal, name: name, items: items, source: .described, confidence: "medium")
+        }
+        for daysAgo in 0..<6 {
+            data.food.append(meal("Eggs on sourdough with avocado", .breakfast, 7, daysAgo, [
+                FoodItem(name: "Scrambled eggs", portion: "2 eggs", calories: 190, protein: 13, carbs: 1, fat: 15),
+                FoodItem(name: "Sourdough toast", portion: "2 slices", calories: 220, protein: 8, carbs: 42, fat: 2),
+                FoodItem(name: "Avocado", portion: "half", calories: 120, protein: 1, carbs: 6, fat: 11)]))
+            data.food.append(meal("Chicken burrito bowl", .lunch, 12, daysAgo, [
+                FoodItem(name: "Grilled chicken", portion: "about 150 g", calories: 250, protein: 46, carbs: 0, fat: 6),
+                FoodItem(name: "Rice and black beans", portion: "1.5 cups", calories: 380, protein: 12, carbs: 74, fat: 3),
+                FoodItem(name: "Salsa, cheese, sour cream", portion: "toppings", calories: 150 + daysAgo * 20, protein: 6, carbs: 6, fat: 11)]))
+            if daysAgo > 0 {
+                data.food.append(meal("Salmon, potatoes and greens", .dinner, 19, daysAgo, [
+                    FoodItem(name: "Baked salmon", portion: "about 180 g", calories: 370, protein: 38, carbs: 0, fat: 23),
+                    FoodItem(name: "Roast potatoes", portion: "about 200 g", calories: 260 + daysAgo * 30, protein: 5, carbs: 40, fat: 9),
+                    FoodItem(name: "Greens with olive oil", portion: "1 cup", calories: 90, protein: 3, carbs: 8, fat: 5)]))
+                data.food.append(meal("Greek yoghurt and berries", .snack, 15, daysAgo, [
+                    FoodItem(name: "Greek yoghurt with berries", portion: "200 g", calories: 210, protein: 18, carbs: 20, fat: 6)]))
+            }
+        }
+
         data.healthEnabled = true
         data.health = HealthSnapshot(updatedAt: now, weightKg: 82.5, heightCm: 181, age: 38, restingHeartRate: 58,
                                      vo2Max: 42.1, sleepHours: 7.2, dailySteps: 8400, dailyActiveEnergy: 520,

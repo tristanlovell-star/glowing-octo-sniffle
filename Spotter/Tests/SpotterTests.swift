@@ -299,6 +299,44 @@ final class SpotterTests: XCTestCase {
         print("SPOTTER| held: \(held.headline) — \(held.detail)")
     }
 
+    func testCalorieTargetsAndFoodTotals() throws {
+        var profile = Profile()
+        profile.weightKg = 80
+        profile.heightCm = 180
+        profile.age = 40
+        let today = Calendar.current.startOfDay(for: Date())
+        let energy = (1...7).map { back in
+            DayEnergy(day: Calendar.current.date(byAdding: .day, value: -back, to: today)!, active: 500, resting: 1800)
+        }
+        profile.goal = .generalFitness
+        let level = Nutrition.targets(profile: profile, settings: NutritionSettings(), energy: energy)
+        XCTAssertEqual(level.maintenance, 2300)
+        XCTAssertEqual(level.calories, 2300)
+        XCTAssertEqual(level.protein, 144)
+        profile.goal = .loseFat
+        let cut = Nutrition.targets(profile: profile, settings: NutritionSettings(), energy: energy)
+        XCTAssertEqual(cut.calories, 1890)
+        XCTAssertEqual(cut.protein, 160)
+        XCTAssertEqual(Nutrition.targets(profile: profile, settings: NutritionSettings(manualCalorieTarget: 2000), energy: energy).calories, 2000)
+        // No Health data yet: falls back to an estimate from body size rather than nothing.
+        XCTAssertGreaterThan(Nutrition.targets(profile: profile, settings: NutritionSettings(), energy: []).calories, 1500)
+
+        var entry = FoodEntry(name: "Lunch", items: [FoodItem(name: "A", calories: 300, protein: 20),
+                                                      FoodItem(name: "B", calories: 201, protein: 5)])
+        XCTAssertEqual(entry.calories, 501)
+        entry.portion = 0.5
+        XCTAssertEqual(entry.calories, 251)
+        XCTAssertEqual(entry.protein, 13)
+
+        let demo = DemoData.make(library: library)
+        let history = Nutrition.history(food: demo.food, energy: demo.energy, profile: demo.profile)
+        XCTAssertEqual(history.count, 14)
+        XCTAssertNotNil(Nutrition.averageBalance(history))
+        for line in Nutrition.coachLines(food: demo.food, energy: demo.energy, profile: demo.profile, settings: demo.nutrition) {
+            print("SPOTTER| food: \(line)")
+        }
+    }
+
     func testInsightsAfterTraining() {
         let data = DemoData.make(library: library)
         let insights = Coach.insights(data: data, library: library)

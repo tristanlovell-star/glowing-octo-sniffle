@@ -40,15 +40,20 @@ struct RootView: View {
             ProgramView()
                 .tabItem { Label("Program", systemImage: "list.bullet.clipboard") }
                 .tag(1)
+            FoodView()
+                .tabItem { Label("Food", systemImage: "fork.knife") }
+                .tag(2)
             ProgressScreen()
                 .tabItem { Label("Progress", systemImage: "chart.line.uptrend.xyaxis") }
-                .tag(2)
+                .tag(3)
             CoachView()
                 .tabItem { Label("Coach", systemImage: "bubble.left.and.text.bubble.right") }
-                .tag(3)
-            EquipmentView()
-                .tabItem { Label("Equipment", systemImage: "dumbbell") }
                 .tag(4)
+        }
+        .sheet(isPresented: $store.showEquipment) {
+            EquipmentView()
+                .environmentObject(store)
+                .tint(.orange)
         }
         .fullScreenCover(isPresented: Binding(
             get: { store.data.activeSession != nil },
