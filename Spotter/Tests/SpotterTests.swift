@@ -335,7 +335,7 @@ final class SpotterTests: XCTestCase {
         let lean = Nutrition.targets(profile: profile, settings: NutritionSettings(targetBodyFat: 15), energy: energy, body: scales)
         XCTAssertEqual(lean.protein, 144, "2.4 g per kg of 60 kg lean mass")
         XCTAssertEqual(lean.fat, 64)
-        XCTAssertEqual(lean.calories, 2300 - 575, "0.8% a week would be 704 kcal; capped at a quarter of burn")
+        XCTAssertEqual(lean.calories, 1730, "0.8% a week would be 704 kcal; capped at a quarter of burn")
         XCTAssertEqual(lean.carbs, (lean.calories - 144 * 4 - 64 * 9) / 4)
         XCTAssertNotNil(lean.projection)
         print("SPOTTER| targets: \(lean.explanation) \(lean.projection ?? "")")

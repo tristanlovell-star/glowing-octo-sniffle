@@ -151,7 +151,7 @@ enum MealPlanner {
             if portion != 1 { score += 0.05 }
             return (Suggestion(entry: item.entry, portion: portion, timesLogged: item.count), score)
         }
-        return scored.sorted { ($0.1, $0.0.entry.name) < ($1.1, $1.0.entry.name) }.prefix(3).map(\.0)
+        return scored.sorted { ($0.1, $0.0.entry.name) < ($1.1, $1.0.entry.name) }.prefix(3).map { $0.0 }
     }
 
     /// When the day's calories are used up: the leanest things you've eaten, for if you're still hungry.
