@@ -10,6 +10,7 @@ struct ClaudeClient {
         case declined
         case truncated
         case badResponse
+        case limitReached(Double)
 
         var errorDescription: String? {
             switch self {
@@ -29,6 +30,8 @@ struct ClaudeClient {
                 return "The AI coach's answer was cut off. Try again."
             case .badResponse:
                 return "Couldn't read the AI coach's answer. Try again."
+            case .limitReached(let limit):
+                return String(format: "This month's AI coach allowance ($%.0f) is used up on this phone. It resets on the 1st, or you can add your own Claude API key in Settings.", limit)
             }
         }
     }
@@ -48,10 +51,23 @@ struct ClaudeClient {
     // MARK: - Transport
 
     /// Sends one request and returns the full text of the reply. `onText` receives the reply as it streams.
-    private func send(system: String, messages: [[String: Any]], schema: [String: Any]? = nil,
+    private func send(feature: String, system: String, messages: [[String: Any]], schema: [String: Any]? = nil,
                       effort: String, maxTokens: Int = 16000,
                       onText: (@MainActor (String) -> Void)? = nil) async throws -> String {
-        guard let key = Keychain.apiKey else { throw ClaudeError.noKey }
+        guard let key = Keychain.effectiveKey else { throw ClaudeError.noKey }
+        let shared = !Keychain.hasOwnKey
+        if shared, UsageLog.shared.thisMonth().sharedCost >= BuiltInKey.monthlyLimitUSD {
+            throw ClaudeError.limitReached(BuiltInKey.monthlyLimitUSD)
+        }
+        var inputTokens = 0
+        var outputTokens = 0
+        // Whatever happens, note what the call used so it shows up in Settings.
+        defer {
+            if inputTokens + outputTokens > 0 {
+                UsageLog.shared.add(UsageRecord(at: Date(), feature: feature, inputTokens: inputTokens,
+                                                outputTokens: outputTokens, shared: shared))
+            }
+        }
 
         var outputConfig: [String: Any] = ["effort": effort]
         if let schema {
@@ -104,9 +120,17 @@ struct ClaudeClient {
                         await onText(snapshot)
                     }
                 }
+            case "message_start":
+                if let message = event["message"] as? [String: Any], let usage = message["usage"] as? [String: Any] {
+                    inputTokens = (usage["input_tokens"] as? Int ?? 0) + (usage["cache_creation_input_tokens"] as? Int ?? 0)
+                        + (usage["cache_read_input_tokens"] as? Int ?? 0)
+                }
             case "message_delta":
                 if let delta = event["delta"] as? [String: Any], let reason = delta["stop_reason"] as? String {
                     stopReason = reason
+                }
+                if let usage = event["usage"] as? [String: Any], let output = usage["output_tokens"] as? Int {
+                    outputTokens = output
                 }
             case "error":
                 let message = (event["error"] as? [String: Any])?["message"] as? String ?? "Unknown error"
@@ -200,6 +224,7 @@ struct ClaudeClient {
         ])
 
         let text = try await send(
+            feature: "Equipment photos",
             system: "You identify gym equipment in photos for a workout-planning app. Only list what you can actually see.",
             messages: [Self.userMessage(content)],
             schema: schema, effort: "medium")
@@ -281,7 +306,7 @@ struct ClaudeClient {
             ])),
         ])
 
-        let text = try await send(system: Self.persona, messages: [Self.userMessage(prompt)],
+        let text = try await send(feature: "Program design", system: Self.persona, messages: [Self.userMessage(prompt)],
                                   schema: schema, effort: "high", maxTokens: 32000)
         guard let data = text.data(using: .utf8),
               let draft = try? JSONDecoder().decode(ProgramDraft.self, from: data) else {
@@ -366,6 +391,7 @@ struct ClaudeClient {
         ])
 
         let text = try await send(
+            feature: "Food estimates",
             system: "You estimate calories and macronutrients for a personal food diary. Be realistic rather than conservative: people under-count, so don't shave numbers down.",
             messages: [Self.userMessage(content)],
             schema: schema, effort: "medium")
@@ -425,7 +451,8 @@ struct ClaudeClient {
                 "items": Schema.array(item),
             ])),
         ])
-        let text = try await send(system: Self.persona, messages: [Self.userMessage(prompt)], schema: schema, effort: "medium")
+        let text = try await send(feature: "Meal ideas", system: Self.persona, messages: [Self.userMessage(prompt)],
+                                  schema: schema, effort: "medium")
         guard let data = text.data(using: .utf8),
               let ideas = try? JSONDecoder().decode(MealIdeas.self, from: data), !ideas.ideas.isEmpty else {
             throw ClaudeError.badResponse
@@ -476,7 +503,7 @@ struct ClaudeClient {
 
         \(context)
         """
-        return try await send(system: system, messages: messages, effort: "medium", onText: onText)
+        return try await send(feature: "Coach chat", system: system, messages: messages, effort: "medium", onText: onText)
     }
 }
 

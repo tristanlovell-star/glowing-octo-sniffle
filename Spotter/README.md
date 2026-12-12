@@ -44,6 +44,32 @@ into the app (Settings › AI coach). Create one at
 - Usage is billed to your Anthropic account: typically a few cents per photo
   scan or program design.
 
+### Sharing the app without making testers enter a key
+
+To let other TestFlight testers use the AI features without their own key,
+build a shared key into the app:
+
+1. In the [Anthropic Console](https://console.anthropic.com), create a
+   **separate workspace** for Spotter, give it a **monthly spend limit**, and
+   create an API key in it. That limit is the real cap on what the shared key
+   can cost you, and the workspace's usage page is where you monitor it.
+2. In GitHub, go to **Settings → Secrets and variables → Actions → Secrets**
+   and add `SPOTTER_CLAUDE_KEY` with that key.
+3. Optional: under **Variables**, add `SPOTTER_AI_MONTHLY_LIMIT` (US dollars
+   per phone per month; default 20). The app stops using the shared key on a
+   phone once that phone's estimated spend for the month reaches it.
+4. Run a TestFlight build.
+
+A key you enter yourself in Settings always takes priority over the shared one,
+so your own usage stays on your own key and the shared key's usage is your
+testers'. Each phone also shows its own usage under **Settings › AI usage this
+month**.
+
+The shared key is scrambled inside the app but can be recovered by someone
+determined who has the app file. Keep it to a dedicated key with a spend
+limit, share builds only with people you trust, and revoke the key in the
+Console if you ever need to cut access.
+
 **Without a key everything else still works**: equipment checklist, a built-in
 program planner, machine-busy alternatives and re-ordering, progression
 targets, coach insights, Apple Health and travel mode all run on the phone.

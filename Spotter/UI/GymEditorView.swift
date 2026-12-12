@@ -19,7 +19,7 @@ struct GymEditor: View {
         VStack(spacing: 18) {
             Card {
                 Text("Gym name").font(.caption).foregroundStyle(.secondary)
-                TextField("Gym name", text: $gym.name)
+                TextField("e.g. Snap Fitness New Farm", text: $gym.name)
                     .font(.title3.weight(.semibold))
                     .textInputAutocapitalization(.words)
             }

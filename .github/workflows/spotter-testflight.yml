@@ -4,6 +4,7 @@
 # One-time setup (see Spotter/README.md "TestFlight from GitHub"):
 #   Repository variables:  SPOTTER_BUNDLE_ID (e.g. com.yourname.spotter), TEAM_ID
 #   Repository secrets:    ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (the same ones Bus Times uses)
+#   Optional secret:       SPOTTER_CLAUDE_KEY (a Claude API key built into the app for testers)
 name: Spotter TestFlight
 
 on:
@@ -72,6 +73,36 @@ jobs:
           printf '%s\n' "$ASC_KEY_P8" > "$KEY_PATH"
           chmod 600 "$KEY_PATH"
           echo "KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
+
+      # Optional: build a shared Claude API key into the app so testers don't need their own.
+      # Set the SPOTTER_CLAUDE_KEY secret (and, if you like, the SPOTTER_AI_MONTHLY_LIMIT variable,
+      # in US dollars per phone per month; default 20). Without the secret this step does nothing.
+      - name: Include the shared Claude API key
+        env:
+          SPOTTER_CLAUDE_KEY: ${{ secrets.SPOTTER_CLAUDE_KEY }}
+          SPOTTER_AI_MONTHLY_LIMIT: ${{ vars.SPOTTER_AI_MONTHLY_LIMIT }}
+        run: |
+          if [ -z "$SPOTTER_CLAUDE_KEY" ]; then
+            echo "::notice::No SPOTTER_CLAUDE_KEY secret set: testers will need to enter their own Claude API key."
+            exit 0
+          fi
+          python3 - <<'PY'
+          import os, re, secrets
+          key = os.environ["SPOTTER_CLAUDE_KEY"].strip().encode()
+          mask = secrets.token_bytes(len(key))
+          scrambled = bytes(a ^ b for a, b in zip(key, mask))
+          limit = os.environ.get("SPOTTER_AI_MONTHLY_LIMIT", "").strip()
+          limit = limit if re.fullmatch(r"\d+(\.\d+)?", limit) else "20"
+          path = "Core/BuiltInKey.swift"
+          source = open(path).read()
+          as_list = lambda data: "[" + ", ".join(str(b) for b in data) + "]"
+          source = source.replace("static let scrambled: [UInt8] = []", "static let scrambled: [UInt8] = " + as_list(scrambled))
+          source = source.replace("static let mask: [UInt8] = []", "static let mask: [UInt8] = " + as_list(mask))
+          source = re.sub(r"static let monthlyLimitUSD: Double = [0-9.]+", "static let monthlyLimitUSD: Double = " + limit, source)
+          assert "= [" + str(scrambled[0]) in source, "BuiltInKey.swift no longer has the expected placeholders"
+          open(path, "w").write(source)
+          print("Shared key included (%d characters); monthly limit per phone: $%s" % (len(key), limit))
+          PY
 
       - name: Archive
         run: |

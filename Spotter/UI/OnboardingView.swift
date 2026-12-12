@@ -7,7 +7,7 @@ struct OnboardingView: View {
     private enum Step: Int, CaseIterable { case welcome, coach, health, gym, profile, build }
 
     @State private var step: Step = .welcome
-    @State private var gym = Gym(name: "Snap Fitness New Farm")
+    @State private var gym = Gym(name: "")
     @State private var profile = Profile()
     @State private var apiKey = ""
     @State private var building = false
@@ -62,7 +62,10 @@ struct OnboardingView: View {
     }
 
     private func go(_ delta: Int) {
-        if let next = Step(rawValue: step.rawValue + delta) {
+        var target = step.rawValue + delta
+        // With a key built into the app there's nothing to enter, so that page is skipped.
+        if Step(rawValue: target) == .coach && BuiltInKey.isPresent { target += delta }
+        if let next = Step(rawValue: target) {
             withAnimation { step = next }
         }
     }

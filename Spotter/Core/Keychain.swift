@@ -37,5 +37,12 @@ enum Keychain {
         }
     }
 
-    static var hasKey: Bool { apiKey != nil }
+    /// True when the user has entered their own key on this phone.
+    static var hasOwnKey: Bool { apiKey != nil }
+
+    /// The key to use: the user's own if they've entered one, else the one built into the app.
+    static var effectiveKey: String? { apiKey ?? BuiltInKey.value }
+
+    /// True when the AI coach can be used at all.
+    static var hasKey: Bool { effectiveKey != nil }
 }

@@ -5,7 +5,8 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var apiKey = ""
-    @State private var hasKey = Keychain.hasKey
+    @State private var hasKey = Keychain.hasOwnKey
+    @State private var usage = UsageLog.shared.thisMonth()
     @State private var showTravel = false
     @State private var editingGym: Gym?
     @State private var confirmReset = false
@@ -48,20 +49,45 @@ struct SettingsView: View {
                             hasKey = false
                         }
                     } else {
-                        SecureField("sk-ant-…", text: $apiKey)
+                        if BuiltInKey.isPresent {
+                            Label("Included with this build — nothing to set up", systemImage: "checkmark.seal.fill")
+                                .foregroundStyle(.green)
+                        }
+                        SecureField(BuiltInKey.isPresent ? "Use your own key instead (optional)" : "sk-ant-…", text: $apiKey)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                         Button("Save key") {
                             Keychain.apiKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
                             apiKey = ""
-                            hasKey = Keychain.hasKey
+                            hasKey = Keychain.hasOwnKey
                         }
                         .disabled(apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 } header: {
                     Text("AI coach")
                 } footer: {
-                    Text("Powers photo recognition, program design and coach chat. Create a key at console.anthropic.com. It's kept in this iPhone's Keychain; your photos and training data are sent to Anthropic's API only when you use those features.")
+                    Text("Powers photo recognition, program design, food estimates and coach chat. Your photos, training and food data are sent to Anthropic's API only when you use those features. Your own key, if you add one from console.anthropic.com, is kept in this iPhone's Keychain and used instead of the shared one.")
+                }
+
+                Section {
+                    LabeledContent("Requests", value: "\(usage.requests)")
+                    LabeledContent("Estimated cost", value: String(format: "US$%.2f", usage.cost))
+                    if BuiltInKey.isPresent && !hasKey {
+                        LabeledContent("Monthly allowance", value: String(format: "US$%.0f", BuiltInKey.monthlyLimitUSD))
+                    }
+                    ForEach(usage.rows) { row in
+                        HStack {
+                            Text(row.feature).font(.footnote)
+                            Spacer()
+                            Text("\(row.requests) × · " + String(format: "$%.2f", row.cost))
+                                .font(.footnote.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } header: {
+                    Text("AI usage this month")
+                } footer: {
+                    Text("Counted on this phone from what each request used, at Claude list prices. The Anthropic Console has the exact bill.")
                 }
 
                 Section {

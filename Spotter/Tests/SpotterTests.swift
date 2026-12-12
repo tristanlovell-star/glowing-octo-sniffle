@@ -359,6 +359,24 @@ final class SpotterTests: XCTestCase {
         }
     }
 
+    func testSharedKeyAndUsageSummary() {
+        // The repository copy carries no key; one is only written in by the TestFlight build.
+        XCTAssertNil(BuiltInKey.value)
+        let now = Date()
+        let lastMonth = Calendar.current.date(byAdding: .month, value: -1, to: now)!
+        let records = [
+            UsageRecord(at: now, feature: "Food estimates", inputTokens: 2_000, outputTokens: 500, shared: true),
+            UsageRecord(at: now, feature: "Food estimates", inputTokens: 2_000, outputTokens: 500, shared: true),
+            UsageRecord(at: now, feature: "Coach chat", inputTokens: 10_000, outputTokens: 1_000, shared: false),
+            UsageRecord(at: lastMonth, feature: "Program design", inputTokens: 50_000, outputTokens: 9_000, shared: true),
+        ]
+        let summary = UsageLog.summarise(records, month: now)
+        XCTAssertEqual(summary.requests, 3)
+        XCTAssertEqual(summary.cost, 0.096, accuracy: 0.0001)
+        XCTAssertEqual(summary.sharedCost, 0.036, accuracy: 0.0001)
+        XCTAssertEqual(summary.rows.first?.feature, "Coach chat")
+    }
+
     func testInsightsAfterTraining() {
         let data = DemoData.make(library: library)
         let insights = Coach.insights(data: data, library: library)
