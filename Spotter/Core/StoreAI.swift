@@ -81,6 +81,10 @@ extension AppStore {
         // Health can't be read while the phone is locked; keep what we had rather than blanking it.
         let energy = await HealthKitManager.shared.energyHistory()
         if !energy.isEmpty { data.energy = energy }
+        let body = await HealthKitManager.shared.bodyHistory()
+        if !body.isEmpty { data.body = body }
+        // Keep the profile's weight in step with the scales.
+        if let weight = body.last(where: { $0.weightKg != nil })?.weightKg { data.profile.weightKg = (weight * 10).rounded() / 10 }
         if data.profile.weightKg == nil, let weight = snap.weightKg { data.profile.weightKg = (weight * 10).rounded() / 10 }
         if data.profile.heightCm == nil, let height = snap.heightCm { data.profile.heightCm = height.rounded() }
         if data.profile.age == nil, let age = snap.age { data.profile.age = age }

@@ -9,6 +9,7 @@ struct FoodView: View {
     @State private var adding = false
     @State private var editing: FoodEntry?
     @State private var showTarget = false
+    @State private var showIdeas = false
 
     private var entries: [FoodEntry] { Nutrition.entries(store.data.food, on: day) }
     private var isToday: Bool { Calendar.current.isDateInToday(day) }
@@ -30,6 +31,8 @@ struct FoodView: View {
                     }
                     .buttonStyle(BigButtonStyle())
 
+                    if isToday { nextMeal }
+
                     if entries.isEmpty {
                         Card {
                             Text(isToday ? "Nothing logged yet today" : "Nothing logged this day").font(.headline)
@@ -42,6 +45,7 @@ struct FoodView: View {
                         mealSection(meal)
                     }
                     trend
+                    bodyCard
                 }
                 .padding(16)
             }
@@ -54,7 +58,7 @@ struct FoodView: View {
                     } label: {
                         Image(systemName: "target")
                     }
-                    .accessibilityLabel("Calorie target")
+                    .accessibilityLabel("Goal and targets")
                 }
             }
             .sheet(isPresented: $adding) {
@@ -65,6 +69,9 @@ struct FoodView: View {
             }
             .sheet(isPresented: $showTarget) {
                 CalorieTargetSheet().environmentObject(store)
+            }
+            .sheet(isPresented: $showIdeas) {
+                MealIdeasSheet(plan: MealPlanner.plan(food: store.data.food, targets: targets)).environmentObject(store)
             }
             .task { await store.refreshHealth() }
         }
@@ -126,12 +133,12 @@ struct FoodView: View {
                     } else {
                         stat("flame.fill", .red, "Active burn", store.data.healthEnabled ? "No data yet" : "Connect Apple Health")
                     }
-                    if let goal = targets.protein {
-                        stat("bolt.fill", .green, "Protein", "\(protein) of \(goal) g")
-                    } else if protein > 0 {
-                        stat("bolt.fill", .green, "Protein", "\(protein) g")
-                    }
                 }
+            }
+            HStack(spacing: 12) {
+                macro("Protein", protein, targets.protein, .green)
+                macro("Carbs", entries.map(\.carbs).reduce(0, +), targets.carbs, .blue)
+                macro("Fat", entries.map(\.fat).reduce(0, +), targets.fat, .purple)
             }
             if let energy, !isToday {
                 let burned = Int(((energy.resting ?? Nutrition.estimatedResting(profile: store.data.profile)) + energy.active).rounded())
@@ -141,6 +148,160 @@ struct FoodView: View {
                     .foregroundStyle(.secondary)
             }
         }
+    }
+
+    private func macro(_ title: String, _ eaten: Int, _ goal: Int?, _ color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.caption2).foregroundStyle(.secondary)
+            Text(goal.map { "\(eaten) / \($0) g" } ?? "\(eaten) g").font(.footnote.weight(.semibold).monospacedDigit())
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(color.opacity(0.18))
+                    Capsule().fill(color)
+                        .frame(width: proxy.size.width * min(Double(eaten) / Double(max(goal ?? max(eaten, 1), 1)), 1))
+                }
+            }
+            .frame(height: 5)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    // MARK: What to eat next
+
+    private var nextMeal: some View {
+        let plan = MealPlanner.plan(food: store.data.food, targets: targets)
+        return Card {
+            Label(plan.headline, systemImage: "lightbulb.fill")
+                .font(.headline)
+                .labelStyle(TintedIconLabel(color: .yellow))
+            Text(plan.detail).font(.footnote).foregroundStyle(.secondary)
+            ForEach(plan.suggestions) { suggestion in
+                Divider()
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(suggestion.entry.name).font(.subheadline.weight(.medium)).lineLimit(2)
+                        Text("\(suggestion.portionText) · \(suggestion.calories) kcal · \(suggestion.protein) g protein")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    Button("Log") {
+                        var entry = suggestion.scaled
+                        entry.date = Date()
+                        entry.meal = plan.meal
+                        store.saveFood(entry)
+                    }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                }
+            }
+            if plan.suggestions.isEmpty && plan.remainingCalories > 80 {
+                Text("Once you've logged a few days, Spotter suggests meals you've had before that fit what's left.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if Keychain.hasKey && plan.remainingCalories > 80 {
+                Divider()
+                Button {
+                    showIdeas = true
+                } label: {
+                    Label("More ideas from your coach", systemImage: "sparkles").font(.subheadline.weight(.medium))
+                }
+            }
+        }
+    }
+
+    // MARK: Body
+
+    @ViewBuilder
+    private var bodyCard: some View {
+        let points = store.data.body
+        let now = Nutrition.current(body: points, profile: store.data.profile)
+        Card {
+            HStack {
+                Label("Body", systemImage: "figure").font(.headline).labelStyle(TintedIconLabel(color: .teal))
+                Spacer()
+                Button("Goal") { showTarget = true }.font(.subheadline.weight(.medium))
+            }
+            if points.isEmpty {
+                Text("Weigh in on scales that save to Apple Health and your weight and body fat appear here. Spotter then sets protein from your lean mass and paces fat loss to your body-fat level.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                HStack(spacing: 10) {
+                    if let weight = now.weightKg { bodyStat(String(format: "%.1f kg", weight), "weight", change(\.weightKg, "kg")) }
+                    if let fat = now.fatPct { bodyStat(String(format: "%.1f%%", fat), "body fat", change(\.fatPct, "pts")) }
+                    if let lean = now.leanKg { bodyStat(String(format: "%.1f kg", lean), "lean mass", nil) }
+                }
+                let recent = points.suffix(90)
+                if recent.filter({ $0.weightKg != nil }).count >= 3 {
+                    Chart {
+                        ForEach(Array(recent)) { point in
+                            if let weight = point.weightKg {
+                                LineMark(x: .value("Day", point.day), y: .value("kg", weight))
+                                    .foregroundStyle(Color.teal)
+                                    .interpolationMethod(.monotone)
+                            }
+                        }
+                        if let goal = store.data.nutrition.targetWeightKg {
+                            RuleMark(y: .value("Goal", goal))
+                                .foregroundStyle(Color.secondary)
+                                .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                        }
+                    }
+                    .chartYScale(domain: .automatic(includesZero: false))
+                    .frame(height: 120)
+                }
+                if recent.filter({ $0.fatPct != nil }).count >= 3 {
+                    Chart {
+                        ForEach(Array(recent)) { point in
+                            if let fat = point.fatPct {
+                                LineMark(x: .value("Day", point.day), y: .value("%", fat))
+                                    .foregroundStyle(Color.orange)
+                                    .interpolationMethod(.monotone)
+                            }
+                        }
+                        if let goal = store.data.nutrition.targetBodyFat {
+                            RuleMark(y: .value("Goal", goal))
+                                .foregroundStyle(Color.secondary)
+                                .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                        }
+                    }
+                    .chartYScale(domain: .automatic(includesZero: false))
+                    .frame(height: 100)
+                    Text("Weight (top) and body fat % (bottom), last 90 days. Scales estimate body fat from a small electrical current, so single readings jump around with hydration — watch the trend, and weigh at the same time of day.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if let projection = targets.projection {
+                    Label(projection, systemImage: "flag.checkered").font(.footnote)
+                } else if store.data.nutrition.targetBodyFat == nil && store.data.nutrition.targetWeightKg == nil {
+                    Text("Tap Goal to set a body-fat or weight target and see how long it should take.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private func bodyStat(_ value: String, _ label: String, _ change: String?) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(value).font(.title3.bold().monospacedDigit())
+            Text(label).font(.caption).foregroundStyle(.secondary)
+            if let change { Text(change).font(.caption2).foregroundStyle(.secondary) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Change over about the last 30 days in one of the scale readings.
+    private func change(_ value: KeyPath<BodyPoint, Double?>, _ unit: String) -> String? {
+        let readings = store.data.body.filter { $0[keyPath: value] != nil }.sorted { $0.day < $1.day }
+        guard let last = readings.last, let lastValue = last[keyPath: value] else { return nil }
+        let cutoff = last.day.addingTimeInterval(-30 * 86400)
+        guard let earlier = readings.last(where: { $0.day <= cutoff }) ?? readings.first, earlier.day < last.day,
+              let earlierValue = earlier[keyPath: value] else { return nil }
+        let days = Int(last.day.timeIntervalSince(earlier.day) / 86400)
+        return String(format: "%+.1f %@ in %d days", lastValue - earlierValue, unit, days)
     }
 
     private func stat(_ symbol: String, _ color: Color, _ title: String, _ value: String) -> some View {
@@ -194,7 +355,8 @@ struct FoodView: View {
 
     @ViewBuilder
     private var trend: some View {
-        let history = Nutrition.history(food: store.data.food, energy: store.data.energy, profile: store.data.profile)
+        let history = Nutrition.history(food: store.data.food, energy: store.data.energy, profile: store.data.profile,
+                                        body: store.data.body)
         if history.contains(where: { $0.eaten > 0 }) {
             Card {
                 Text("Last 14 days").font(.headline)
@@ -598,28 +760,55 @@ struct FoodEntrySheet: View {
     }
 }
 
-/// See and change the daily calorie target.
+/// Body goal and daily targets: see how they're worked out, or set your own.
 struct CalorieTargetSheet: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.dismiss) private var dismiss
     @State private var custom = false
     @State private var value: Int?
+    @State private var bodyFatGoal: Double?
+    @State private var weightGoal: Double?
 
     var body: some View {
         let targets = store.nutritionTargets
+        let now = Nutrition.current(body: store.data.body, profile: store.data.profile)
         NavigationStack {
             Form {
                 Section {
-                    LabeledContent("Daily target", value: "\(targets.calories) kcal")
-                    if let protein = targets.protein {
-                        LabeledContent("Protein", value: "\(protein) g")
+                    if let weight = now.weightKg {
+                        LabeledContent("Now", value: String(format: "%.1f kg", weight) + (now.fatPct.map { String(format: " · %.1f%% body fat", $0) } ?? ""))
                     }
-                    Text(targets.explanation).font(.footnote).foregroundStyle(.secondary)
+                    LabeledContent("Target body fat") {
+                        TextField("%", value: $bodyFatGoal, format: .number)
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                    }
+                    LabeledContent("Target weight (optional)") {
+                        TextField("kg", value: $weightGoal, format: .number)
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                    }
+                } header: {
+                    Text("Body goal")
                 } footer: {
-                    Text("The target follows your goal (Settings › You) and updates as Apple Health learns how much you burn. Protein is set from your body weight.")
+                    Text("Leave both empty to follow your training goal instead. With a body-fat target, Spotter assumes you keep your lean mass and lose fat.")
                 }
                 Section {
-                    Toggle("Set my own target", isOn: $custom)
+                    LabeledContent("Calories", value: "\(targets.calories) kcal")
+                    if let protein = targets.protein { LabeledContent("Protein", value: "\(protein) g") }
+                    if let carbs = targets.carbs { LabeledContent("Carbs", value: "\(carbs) g") }
+                    if let fat = targets.fat { LabeledContent("Fat", value: "\(fat) g") }
+                    Text(targets.explanation).font(.footnote).foregroundStyle(.secondary)
+                    if let projection = targets.projection {
+                        Label(projection, systemImage: "flag.checkered").font(.footnote)
+                    }
+                } header: {
+                    Text("Daily targets")
+                } footer: {
+                    Text("Protein is set from your lean mass to protect muscle, fat is kept at a healthy minimum, and carbs take the rest. The calorie figure corrects itself as your food log and the scales show what you really burn.")
+                }
+                Section {
+                    Toggle("Set my own calorie target", isOn: $custom)
                     if custom {
                         LabeledContent("Calories per day") {
                             TextField("kcal", value: $value, format: .number)
@@ -629,21 +818,118 @@ struct CalorieTargetSheet: View {
                     }
                 }
             }
-            .navigationTitle("Calorie target")
+            .scrollDismissesKeyboard(.interactively)
+            .navigationTitle("Goal and targets")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 KeyboardDoneButton()
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") {
-                        store.data.nutrition.manualCalorieTarget = custom ? value : nil
-                        dismiss()
-                    }
-                }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
             .onAppear {
                 custom = store.data.nutrition.manualCalorieTarget != nil
                 value = store.data.nutrition.manualCalorieTarget ?? targets.calories
+                bodyFatGoal = store.data.nutrition.targetBodyFat
+                weightGoal = store.data.nutrition.targetWeightKg
+            }
+            // Saved as you type, so the targets above update live.
+            .onChange(of: bodyFatGoal) { _, goal in
+                store.data.nutrition.targetBodyFat = goal.flatMap { $0 >= 4 && $0 <= 50 ? $0 : nil }
+            }
+            .onChange(of: weightGoal) { _, goal in
+                store.data.nutrition.targetWeightKg = goal.flatMap { $0 >= 35 && $0 <= 250 ? $0 : nil }
+            }
+            .onChange(of: custom) { _, on in
+                store.data.nutrition.manualCalorieTarget = on ? value : nil
+            }
+            .onChange(of: value) { _, kcal in
+                if custom { store.data.nutrition.manualCalorieTarget = kcal }
             }
         }
+    }
+}
+
+/// Meal ideas from the AI coach for the next meal, built on what you usually eat.
+struct MealIdeasSheet: View {
+    var plan: MealPlanner.Plan
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var ideas: [FoodEntry] = []
+    @State private var reasons: [UUID: String] = [:]
+    @State private var loading = true
+    @State private var errorText: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if loading {
+                    HStack(spacing: 10) {
+                        ProgressView()
+                        Text("Looking at what you usually eat…").foregroundStyle(.secondary)
+                    }
+                }
+                if let errorText {
+                    Label(errorText, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.red)
+                }
+                ForEach(ideas) { idea in
+                    Section {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(idea.name).font(.headline)
+                            Text("\(idea.calories) kcal · P \(idea.protein) g · C \(idea.carbs) g · F \(idea.fat) g")
+                                .font(.footnote.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                            if let why = reasons[idea.id] { Text(why).font(.footnote) }
+                        }
+                        ForEach(idea.items) { item in
+                            HStack {
+                                Text(item.name).font(.subheadline)
+                                Spacer()
+                                Text(item.portion).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        Button("Log this for \(plan.meal.title.lowercased())") {
+                            var entry = idea
+                            entry.date = Date()
+                            store.saveFood(entry)
+                            dismiss()
+                        }
+                        .fontWeight(.semibold)
+                    }
+                }
+            }
+            .navigationTitle("\(plan.meal.title) ideas")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+            }
+            .task { await load() }
+        }
+    }
+
+    private func load() async {
+        guard ideas.isEmpty else { return }
+        var remaining = "\(plan.remainingCalories) kcal left of today's target"
+        if let protein = plan.remainingProtein { remaining += ", \(protein) g of protein still to get" }
+        remaining += ". It's \(Date().formatted(date: .omitted, time: .shortened))."
+        do {
+            let found = try await ClaudeClient().suggestMeals(
+                meal: plan.meal.title, budget: plan.budget, proteinAim: plan.proteinAim, remaining: remaining,
+                regulars: MealPlanner.regulars(food: store.data.food), context: store.coachContext())
+            var built: [FoodEntry] = []
+            for idea in found.ideas.prefix(4) {
+                let items = idea.items.map {
+                    FoodItem(name: $0.name, portion: $0.portion, calories: max($0.calories, 0), protein: max($0.protein, 0),
+                             carbs: max($0.carbs, 0), fat: max($0.fat, 0))
+                }
+                guard !items.isEmpty else { continue }
+                let entry = FoodEntry(meal: plan.meal, name: idea.name, items: items, source: .described, confidence: "medium")
+                reasons[entry.id] = idea.why
+                built.append(entry)
+            }
+            ideas = built
+            if built.isEmpty { errorText = "The coach didn't come back with anything usable. Try again." }
+        } catch {
+            errorText = error.localizedDescription
+        }
+        loading = false
     }
 }

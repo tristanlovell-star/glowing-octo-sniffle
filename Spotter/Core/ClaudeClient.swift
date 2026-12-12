@@ -376,6 +376,63 @@ struct ClaudeClient {
         return estimate
     }
 
+    struct MealIdeas: Decodable {
+        struct Idea: Decodable {
+            var name: String
+            var why: String
+            var items: [FoodEstimate.Item]
+        }
+        var ideas: [Idea]
+    }
+
+    /// Suggests what to eat next, building on the meals this person already eats.
+    func suggestMeals(meal: String, budget: Int, proteinAim: Int?, remaining: String, regulars: [String],
+                      context: String) async throws -> MealIdeas {
+        let prompt = """
+        \(context)
+
+        MEALS I EAT REGULARLY (name — usual meal, times logged: calories, protein/carbs/fat in grams)
+        \(regulars.isEmpty ? "None logged yet." : regulars.joined(separator: "\n"))
+
+        RIGHT NOW
+        \(remaining)
+        Next meal: \(meal). Aim for about \(budget) kcal\(proteinAim.map { " and at least \($0) g of protein" } ?? "").
+
+        Suggest three options for this meal that keep me on track for my targets today.
+
+        Build on what I already eat: at least two of the three should be one of my regular meals, adjusted \
+        if needed (a different portion, a leaner swap, an added protein source) so it fits the numbers above. \
+        The third can be something new in the same style and effort level as my regular meals. I'm in \
+        Australia, so use foods and products I can get here, in metric amounts. Keep them realistic for the \
+        time of day and quick to put together.
+
+        For each idea: "name" is what I'd call it in my diary; "why" is one sentence on how it fits today \
+        (what it fixes or what you changed from my usual); "items" lists the components with portion, \
+        calories and protein, carbs and fat in grams, as whole numbers, for the amounts you're suggesting.
+        """
+        let item = Schema.object([
+            "name": Schema.string,
+            "portion": Schema.string,
+            "calories": Schema.integer,
+            "protein": Schema.integer,
+            "carbs": Schema.integer,
+            "fat": Schema.integer,
+        ])
+        let schema = Schema.object([
+            "ideas": Schema.array(Schema.object([
+                "name": Schema.string,
+                "why": Schema.string,
+                "items": Schema.array(item),
+            ])),
+        ])
+        let text = try await send(system: Self.persona, messages: [Self.userMessage(prompt)], schema: schema, effort: "medium")
+        guard let data = text.data(using: .utf8),
+              let ideas = try? JSONDecoder().decode(MealIdeas.self, from: data), !ideas.ideas.isEmpty else {
+            throw ClaudeError.badResponse
+        }
+        return ideas
+    }
+
     // MARK: - Coach chat
 
     /// Continues the coach conversation. Photos attached to the most recent messages are included.

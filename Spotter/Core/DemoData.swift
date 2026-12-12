@@ -93,6 +93,15 @@ enum DemoData {
             }
         }
 
+        // Scales: three months of weigh-ins, drifting down.
+        data.body = stride(from: 90, through: 0, by: -3).compactMap { back in
+            guard let day = calendar.date(byAdding: .day, value: -back, to: today) else { return nil }
+            let wobble = Double((back * 7) % 5) * 0.12 - 0.24
+            return BodyPoint(day: day, weightKg: 82.4 + Double(back) * 0.024 + wobble,
+                             fatPct: 21.6 + Double(back) * 0.027 + wobble * 0.8)
+        }
+        data.nutrition.targetBodyFat = 16
+
         data.healthEnabled = true
         data.health = HealthSnapshot(updatedAt: now, weightKg: 82.5, heightCm: 181, age: 38, restingHeartRate: 58,
                                      vo2Max: 42.1, sleepHours: 7.2, dailySteps: 8400, dailyActiveEnergy: 520,

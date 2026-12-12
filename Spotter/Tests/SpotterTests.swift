@@ -315,7 +315,7 @@ final class SpotterTests: XCTestCase {
         XCTAssertEqual(level.protein, 144)
         profile.goal = .loseFat
         let cut = Nutrition.targets(profile: profile, settings: NutritionSettings(), energy: energy)
-        XCTAssertEqual(cut.calories, 1890)
+        XCTAssertEqual(cut.calories, 1770, "0.6% of 80 kg a week is a 528 kcal daily deficit")
         XCTAssertEqual(cut.protein, 160)
         XCTAssertEqual(Nutrition.targets(profile: profile, settings: NutritionSettings(manualCalorieTarget: 2000), energy: energy).calories, 2000)
         // No Health data yet: falls back to an estimate from body size rather than nothing.
@@ -328,7 +328,29 @@ final class SpotterTests: XCTestCase {
         XCTAssertEqual(entry.calories, 251)
         XCTAssertEqual(entry.protein, 13)
 
+        // With body fat from the scales: protein comes from lean mass, the pace from body-fat level,
+        // and a body-fat goal turns on a cut whatever the training goal says.
+        profile.goal = .buildMuscle
+        let scales = [BodyPoint(day: today, weightKg: 80, fatPct: 25)]
+        let lean = Nutrition.targets(profile: profile, settings: NutritionSettings(targetBodyFat: 15), energy: energy, body: scales)
+        XCTAssertEqual(lean.protein, 144, "2.4 g per kg of 60 kg lean mass")
+        XCTAssertEqual(lean.fat, 64)
+        XCTAssertEqual(lean.calories, 2300 - 575, "0.8% a week would be 704 kcal; capped at a quarter of burn")
+        XCTAssertEqual(lean.carbs, (lean.calories - 144 * 4 - 64 * 9) / 4)
+        XCTAssertNotNil(lean.projection)
+        print("SPOTTER| targets: \(lean.explanation) \(lean.projection ?? "")")
+        XCTAssertGreaterThan(Nutrition.targets(profile: profile, settings: NutritionSettings(), energy: energy, body: scales).calories, 2300,
+                             "no body goal: the muscle-building surplus applies")
+
         let demo = DemoData.make(library: library)
+        // Suggestions come from meals already logged and fit what's left of the day.
+        let noon = Calendar.current.date(byAdding: .hour, value: 18, to: today)!
+        let plan = MealPlanner.plan(food: demo.food, targets: Nutrition.targets(profile: demo.profile, settings: demo.nutrition,
+                                    energy: demo.energy, body: demo.body, food: demo.food), now: noon)
+        XCTAssertEqual(plan.meal, .dinner)
+        XCTAssertEqual(plan.suggestions.first?.entry.name, "Salmon, potatoes and greens")
+        XCTAssertLessThanOrEqual(plan.suggestions.first?.calories ?? 0, Int(Double(plan.budget) * 1.3))
+        print("SPOTTER| plan: \(plan.headline) — \(plan.detail) -> " + plan.suggestions.map { "\($0.entry.name) [\($0.portionText), \($0.calories) kcal]" }.joined(separator: "; "))
         let history = Nutrition.history(food: demo.food, energy: demo.energy, profile: demo.profile)
         XCTAssertEqual(history.count, 14)
         XCTAssertNotNil(Nutrition.averageBalance(history))

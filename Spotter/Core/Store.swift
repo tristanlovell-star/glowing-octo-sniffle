@@ -273,7 +273,8 @@ final class AppStore: ObservableObject {
     // MARK: Food
 
     var nutritionTargets: Nutrition.Targets {
-        Nutrition.targets(profile: data.profile, settings: data.nutrition, energy: data.energy)
+        Nutrition.targets(profile: data.profile, settings: data.nutrition, energy: data.energy,
+                          body: data.body, food: data.food)
     }
 
     func saveFood(_ entry: FoodEntry) {
@@ -336,9 +337,10 @@ final class AppStore: ObservableObject {
             lines.append(contentsOf: heartLines)
         }
 
-        let nutrition = Nutrition.coachLines(food: data.food, energy: data.energy, profile: p, settings: data.nutrition)
+        let nutrition = Nutrition.coachLines(food: data.food, energy: data.energy, profile: p, settings: data.nutrition,
+                                             body: data.body)
         if !nutrition.isEmpty {
-            lines.append("\nFOOD LOG")
+            lines.append("\nBODY COMPOSITION AND FOOD")
             lines.append(contentsOf: nutrition)
         }
 

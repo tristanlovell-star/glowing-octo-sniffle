@@ -16,6 +16,7 @@ struct HealthKitManager {
             HKQuantityType(.heartRate), HKQuantityType(.vo2Max), HKQuantityType(.stepCount),
             HKQuantityType(.activeEnergyBurned), HKCategoryType(.sleepAnalysis),
             HKQuantityType(.heartRateVariabilitySDNN), HKQuantityType(.basalEnergyBurned),
+            HKQuantityType(.bodyFatPercentage),
             HKObjectType.workoutType(), HKCharacteristicType(.dateOfBirth),
         ]
     }
@@ -55,6 +56,34 @@ struct HealthKitManager {
             }
         }
         return out
+    }
+
+    /// Weight and body-fat readings for the last `days` days, one point per day (the day's last reading).
+    func bodyHistory(days: Int = 180) async -> [BodyPoint] {
+        guard isAvailable else { return [] }
+        let calendar = Calendar.current
+        let start = calendar.date(byAdding: .day, value: -days, to: calendar.startOfDay(for: Date())) ?? Date()
+        var byDay: [Date: BodyPoint] = [:]
+        for sample in await samples(.bodyMass, from: start) {
+            let day = calendar.startOfDay(for: sample.endDate)
+            byDay[day, default: BodyPoint(day: day)].weightKg = sample.quantity.doubleValue(for: .gramUnit(with: .kilo))
+        }
+        for sample in await samples(.bodyFatPercentage, from: start) {
+            let day = calendar.startOfDay(for: sample.endDate)
+            // Health stores body fat as a fraction (0.22); some apps write 22. Normalise to a percentage.
+            let raw = sample.quantity.doubleValue(for: .percent())
+            byDay[day, default: BodyPoint(day: day)].fatPct = raw <= 1 ? raw * 100 : raw
+        }
+        return byDay.values.sorted { $0.day < $1.day }
+    }
+
+    /// All samples of a type since a date, oldest first.
+    private func samples(_ id: HKQuantityTypeIdentifier, from start: Date) async -> [HKQuantitySample] {
+        let range = HKQuery.predicateForSamples(withStart: start, end: nil)
+        let descriptor = HKSampleQueryDescriptor(
+            predicates: [.quantitySample(type: HKQuantityType(id), predicate: range)],
+            sortDescriptors: [SortDescriptor(\.endDate)])
+        return (try? await descriptor.result(for: store)) ?? []
     }
 
     func snapshot() async -> HealthSnapshot {

@@ -27,6 +27,8 @@ your first walk-through).
 | **Apple Watch** | Start a workout on the phone and it starts on your Watch too. The Watch records heart rate and energy, shows the current exercise, taps your wrist when rest is over, and lets you log a set (reps with the crown, then effort) without getting your phone out. Spotter then tracks your peak heart rate per set and how fast it recovers between sets. |
 | **Recovery score** | Each day, a 0–100 score from last night's sleep, heart-rate variability and resting heart rate against your own 30-day normal, plus recent training. On a run-down day Spotter holds weight increases back. Sleep can come from an Apple Watch or any sleep app that saves to Health. |
 | **Food diary** | Log meals by photo, by describing them, or by typing calories in. The AI coach estimates calories, protein, carbs and fat item by item; you correct anything and say how much you ate. Shows eaten vs a target set from your goal, and active and resting calories burned from Apple Health. |
+| **Body composition** | Reads weight and body fat from your scales via Apple Health. Protein is set from lean mass, fat loss is paced to your body-fat level, and the calorie target corrects itself from your food log and scale trend. Set a body-fat or weight goal to see how long it should take. |
+| **What to eat next** | Through the day Spotter suggests meals you've logged before, sized to the calories and protein you have left, with one-tap logging. The AI coach can offer more ideas built on your usual meals. |
 | **Travel mode** | Photograph a hotel gym and get a temporary program that mirrors your usual one with what's available. Your home program resumes where you left off. |
 
 ## The AI coach (optional)
