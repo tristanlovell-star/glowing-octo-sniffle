@@ -73,12 +73,14 @@ extension AppStore {
 
     /// Pulls the latest numbers from Apple Health and fills any profile gaps from them.
     func refreshHealth() async {
-        guard data.healthEnabled else { return }
+        guard data.healthEnabled, demoScreen == nil else { return }
         // Asks only for data types added since access was first granted (e.g. heart-rate variability).
         _ = await HealthKitManager.shared.requestAccess()
         let snap = await HealthKitManager.shared.snapshot()
         data.health = snap
-        data.energy = await HealthKitManager.shared.energyHistory()
+        // Health can't be read while the phone is locked; keep what we had rather than blanking it.
+        let energy = await HealthKitManager.shared.energyHistory()
+        if !energy.isEmpty { data.energy = energy }
         if data.profile.weightKg == nil, let weight = snap.weightKg { data.profile.weightKg = (weight * 10).rounded() / 10 }
         if data.profile.heightCm == nil, let height = snap.heightCm { data.profile.heightCm = height.rounded() }
         if data.profile.age == nil, let age = snap.age { data.profile.age = age }
