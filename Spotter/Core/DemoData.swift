@@ -3,6 +3,38 @@ import Foundation
 /// Sample data for previews, tests and screenshots: a set-up user with a few weeks of training.
 /// Only used when the app is launched with the `-demo` argument; never touches saved data.
 enum DemoData {
+    /// A family mid-week, for screenshots.
+    static func family(me: String) -> FamilySnapshot {
+        let people: [(String, String, String, String, [Int], Int, String)] = [
+            ("dad", "Sam", "adult", "🧔", [9200, 7400, 11000, 6100], 78, "Trained: Full Body A · 2 meals logged"),
+            ("mum", "Jo", "adult", "👩", [8100, 9900, 7600, 4200], 64, "34 active minutes · 1 meal logged"),
+            ("kid1", "Alex", "kid", "🦊", [10800, 11200, 5200, 6400], 52, "11 points · 2 plates checked"),
+            ("kid2", "Charlie", "kid", "🦖", [12400, 9800, 10100, 8800], 86, "18 points · 3 plates checked"),
+        ]
+        let calendar = Calendar.current
+        var days: [String: [String: FamilyDay]] = [:]
+        for person in people {
+            var mine: [String: FamilyDay] = [:]
+            for (back, steps) in person.4.reversed().enumerated() {
+                guard let date = calendar.date(byAdding: .day, value: -back, to: Date()) else { continue }
+                mine[FamilyClient.dayKey(date)] = FamilyDay(score: back == 0 ? person.5 : 80, steps: steps, activeMinutes: steps / 180,
+                                                            points: person.2 == "kid" ? steps / 600 : 0, streak: 4,
+                                                            headline: back == 0 ? person.6 : "")
+            }
+            days[person.0] = mine
+        }
+        let now = Date().timeIntervalSince1970 * 1000
+        return FamilySnapshot(
+            me: me,
+            members: people.map { FamilyMember(id: $0.0, name: $0.1, role: $0.2, avatar: $0.3, lastSeen: now) },
+            days: days,
+            cheers: [
+                FamilyCheer(id: "1", from: "kid2", to: "dad", emoji: "💪", text: "", at: now - 3_600_000),
+                FamilyCheer(id: "2", from: "dad", to: "kid1", emoji: "⭐️", text: "Great plate checking today!", at: now - 1_800_000),
+                FamilyCheer(id: "3", from: "mum", to: "kid2", emoji: "🔥", text: "", at: now - 600_000),
+            ])
+    }
+
     /// A kid a couple of weeks into using the app.
     static func makeKid(now: Date = Date()) -> AppData {
         var data = AppData()

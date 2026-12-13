@@ -29,6 +29,8 @@ your first walk-through).
 | **Food diary** | Log meals by photo, by describing them, or by typing calories in. The AI coach estimates calories, protein, carbs and fat item by item; you correct anything and say how much you ate. Shows eaten vs a target set from your goal, and active and resting calories burned from Apple Health. |
 | **Body composition** | Reads weight and body fat from your scales via Apple Health. Protein is set from lean mass, fat loss is paced to your body-fat level, and the calorie target corrects itself from your food log and scale trend. Set a body-fat or weight goal to see how long it should take. |
 | **What to eat next** | Through the day Spotter suggests meals you've logged before, sized to the calories and protein you have left, with one-tap logging. The AI coach can offer more ideas built on your usual meals. |
+| **Kids mode** | A phone can be set up for a child: daily quests fed by steps, active minutes and sleep, a plate check that shows food groups and portion (never calories), points, streaks, badges and pocket money. |
+| **Family** | Everyone's progress today against their own goal, cheers, and a weekly quest that adds up the whole family's steps. Only activity is shared. |
 | **Travel mode** | Photograph a hotel gym and get a temporary program that mirrors your usual one with what's available. Your home program resumes where you left off. |
 
 ## The AI coach (optional)
@@ -144,7 +146,8 @@ Capabilities. Needs Xcode 15+ and iOS 17+. HealthKit needs a real iPhone.
 App/         App entry point, icon, HealthKit entitlement
 Watch/       Apple Watch app (records the workout, mirrors it to the phone)
 Shared/      Messages the phone and watch exchange
-Server/      The family server on fly.io (direct-install page)
+Server/      The family server on fly.io: direct-install page, family sharing,
+             and the relay that keeps the Claude key off the phones
 Core/        Data model, exercise library, program builder, coaching logic,
              Claude API client, Apple Health, storage
 UI/          SwiftUI screens

@@ -18,11 +18,19 @@ struct KidRootView: View {
             KidRewardsView()
                 .tabItem { Label("Rewards", systemImage: "trophy.fill") }
                 .tag(2)
+            FamilyView()
+                .tabItem { Label("Family", systemImage: "person.3.fill") }
+                .tag(3)
         }
         .tint(.purple)
         .task { await store.refreshKidDay() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await store.refreshKidDay() } }
+            if phase == .active {
+                Task {
+                    await store.refreshKidDay()
+                    await store.syncFamily()
+                }
+            }
         }
     }
 }
@@ -693,6 +701,17 @@ struct ParentArea: View {
                 Text("Plates, with estimated energy")
             } footer: {
                 Text("Rough estimates, for you only. They never appear on the kids' screens.")
+            }
+
+            Section {
+                if let link = store.data.familyLink {
+                    Label("In the family as \(link.name)", systemImage: "person.3.fill").foregroundStyle(.green)
+                    Button("Leave the family", role: .destructive) { Task { await store.leaveFamily() } }
+                } else {
+                    Text("Join from the Family tab with the family code.").font(.footnote).foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("Family")
             }
 
             Section("AI usage this month") {

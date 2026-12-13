@@ -300,6 +300,8 @@ struct AppData: Codable {
     var plates: [PlateCheck] = []
     var rewards = RewardSettings()
     var payouts: [Payout] = []
+    /// Set once this phone has joined the family server.
+    var familyLink: FamilyLink?
 
     init() {}
 
@@ -328,5 +330,6 @@ struct AppData: Codable {
         plates = try c.decodeIfPresent([PlateCheck].self, forKey: .plates) ?? []
         rewards = try c.decodeIfPresent(RewardSettings.self, forKey: .rewards) ?? RewardSettings()
         payouts = try c.decodeIfPresent([Payout].self, forKey: .payouts) ?? []
+        familyLink = try c.decodeIfPresent(FamilyLink.self, forKey: .familyLink)
     }
 }

@@ -34,6 +34,7 @@ jobs:
       FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
       SPOTTER_FAMILY_CODE: ${{ secrets.SPOTTER_FAMILY_CODE }}
       SPOTTER_DEVICES: ${{ secrets.SPOTTER_DEVICES }}
+      SPOTTER_CLAUDE_KEY: ${{ secrets.SPOTTER_CLAUDE_KEY }}
       BUILD_NUMBER: ${{ github.run_number }}.${{ github.run_attempt }}
     defaults:
       run:
@@ -178,6 +179,15 @@ jobs:
           print("Shared key included (%d characters); monthly limit per phone: $%s" % (len(key), limit))
           PY
 
+      # Tells the app where the family server is, so phones can join the family and use its AI relay.
+      - name: Point the app at the family server
+        env:
+          FLY_APP: ${{ vars.FLY_APP_NAME || format('spotter-family-{0}', github.repository_owner) }}
+        run: |
+          APP=$(echo "$FLY_APP" | tr '[:upper:]' '[:lower:]')
+          sed -i '' "s|static let address = \"\"|static let address = \"https://$APP.fly.dev\"|" Core/ServerConfig.swift
+          grep -q "https://$APP.fly.dev" Core/ServerConfig.swift
+
       - name: Archive
         run: |
           # On a fresh runner Xcode can fail to save profiles it downloads
@@ -257,6 +267,18 @@ jobs:
           flyctl apps create "$APP" 2>/dev/null || echo "Using existing app $APP"
           # Staged, so the code takes effect with this deploy. The value never appears in the log.
           flyctl secrets set "FAMILY_CODE=$SPOTTER_FAMILY_CODE" --app "$APP" --stage > /dev/null
+          # The Claude key lives on the server, so phones in the family never hold it.
+          if [ -n "$SPOTTER_CLAUDE_KEY" ]; then
+            flyctl secrets set "CLAUDE_KEY=$SPOTTER_CLAUDE_KEY" --app "$APP" --stage > /dev/null
+          fi
+          # Family data lives on a small disk that survives deploys.
+          if ! flyctl volumes list --app "$APP" | grep -q spotter_data; then
+            flyctl volumes create spotter_data --app "$APP" --region syd --size 1 --yes
+            # A machine made before the disk existed can't have one attached, so start fresh.
+            for machine in $(flyctl machine list --app "$APP" -q 2>/dev/null); do
+              flyctl machine destroy "$machine" --app "$APP" --force || true
+            done
+          fi
           flyctl deploy --app "$APP" --remote-only --ha=false
           {
             echo "### Spotter is ready to install"

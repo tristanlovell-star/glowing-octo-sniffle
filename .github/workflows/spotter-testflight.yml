@@ -104,6 +104,15 @@ jobs:
           print("Shared key included (%d characters); monthly limit per phone: $%s" % (len(key), limit))
           PY
 
+      # Tells the app where the family server is, so phones can join the family and use its AI relay.
+      - name: Point the app at the family server
+        env:
+          FLY_APP: ${{ vars.FLY_APP_NAME || format('spotter-family-{0}', github.repository_owner) }}
+        run: |
+          APP=$(echo "$FLY_APP" | tr '[:upper:]' '[:lower:]')
+          sed -i '' "s|static let address = \"\"|static let address = \"https://$APP.fly.dev\"|" Core/ServerConfig.swift
+          grep -q "https://$APP.fly.dev" Core/ServerConfig.swift
+
       - name: Archive
         run: |
           # On a fresh runner Xcode can fail to save profiles it downloads

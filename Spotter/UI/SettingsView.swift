@@ -49,7 +49,10 @@ struct SettingsView: View {
                             hasKey = false
                         }
                     } else {
-                        if BuiltInKey.isPresent {
+                        if Keychain.canUseFamilyServer {
+                            Label("Included through your family — nothing to set up", systemImage: "checkmark.seal.fill")
+                                .foregroundStyle(.green)
+                        } else if BuiltInKey.isPresent {
                             Label("Included with this build — nothing to set up", systemImage: "checkmark.seal.fill")
                                 .foregroundStyle(.green)
                         }
@@ -67,6 +70,29 @@ struct SettingsView: View {
                     Text("AI coach")
                 } footer: {
                     Text("Powers photo recognition, program design, food estimates and coach chat. Your photos, training and food data are sent to Anthropic's API only when you use those features. Your own key, if you add one from console.anthropic.com, is kept in this iPhone's Keychain and used instead of the shared one.")
+                }
+
+                Section {
+                    if let link = store.data.familyLink {
+                        Label("In the family as \(link.name)", systemImage: "person.3.fill").foregroundStyle(.green)
+                        Button("Leave the family", role: .destructive) { Task { await store.leaveFamily() } }
+                    } else if ServerConfig.url != nil {
+                        Button("Join your family") {
+                            dismiss()
+                            // Give this sheet a moment to close before the Family one opens.
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { store.showFamily = true }
+                        }
+                    } else {
+                        Text("Not available in this build").foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("Family")
+                } footer: {
+                    Text("Shares only activity: steps, active minutes, workouts done and streaks. Weight, body fat and food stay on this phone.")
+                }
+
+                if store.data.familyLink != nil && Keychain.canUseFamilyServer {
+                    FamilyUsageSection()
                 }
 
                 Section {

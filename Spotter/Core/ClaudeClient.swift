@@ -54,9 +54,14 @@ struct ClaudeClient {
     private func send(feature: String, system: String, messages: [[String: Any]], schema: [String: Any]? = nil,
                       effort: String, maxTokens: Int = 16000,
                       onText: (@MainActor (String) -> Void)? = nil) async throws -> String {
-        guard let key = Keychain.effectiveKey else { throw ClaudeError.noKey }
-        let shared = !Keychain.hasOwnKey
-        if shared, UsageLog.shared.thisMonth().sharedCost >= BuiltInKey.monthlyLimitUSD {
+        // Three ways to reach Claude, in order: the user's own key, the family server (which holds
+        // the family's key and counts each person's usage), or a key built into the app.
+        let ownKey = Keychain.apiKey
+        let viaFamily = ownKey == nil && Keychain.canUseFamilyServer
+        let key = ownKey ?? (viaFamily ? nil : BuiltInKey.value)
+        guard key != nil || viaFamily else { throw ClaudeError.noKey }
+        let shared = ownKey == nil
+        if shared, !viaFamily, UsageLog.shared.thisMonth().sharedCost >= BuiltInKey.monthlyLimitUSD {
             throw ClaudeError.limitReached(BuiltInKey.monthlyLimitUSD)
         }
         var inputTokens = 0
@@ -86,10 +91,16 @@ struct ClaudeClient {
         ]
 
         var request = URLRequest(url: Self.endpoint)
+        if viaFamily, let server = ServerConfig.url, let token = Keychain.familyToken {
+            request = URLRequest(url: server.appendingPathComponent("api/ai/messages"))
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            request.setValue(feature, forHTTPHeaderField: "X-Spotter-Feature")
+        } else {
+            request.setValue(key, forHTTPHeaderField: "x-api-key")
+        }
         request.httpMethod = "POST"
         request.timeoutInterval = 600
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(key, forHTTPHeaderField: "x-api-key")
         request.setValue("2026-10-21", forHTTPHeaderField: "anthropic-version")
         request.setValue("server-side-fallback-2026-07-01", forHTTPHeaderField: "anthropic-beta")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)

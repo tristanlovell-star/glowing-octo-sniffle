@@ -12,6 +12,15 @@ final class AppStore: ObservableObject {
 
     /// Which tab is showing (0 Today, 1 Program, 2 Progress, 3 Coach, 4 Equipment). Not saved.
     @Published var selectedTab = 0
+    /// The latest picture of the family from the server. Not saved.
+    @Published var family: FamilySnapshot?
+    @Published var familyError: String?
+    /// Cheers that arrived since the app was last open, to announce once.
+    @Published var newCheers: [FamilyCheer] = []
+    @Published var showFamily = false
+    /// An adult's steps and active minutes today, from Apple Health, for the family board.
+    @Published var todaySteps = 0
+    @Published var todayActiveMinutes = 0
     /// Whether the equipment guide is showing (it opens from the Today screen). Not saved.
     @Published var showEquipment = false
     /// A question queued up for the coach from elsewhere in the app. Not saved.
@@ -101,7 +110,13 @@ final class AppStore: ObservableObject {
         let tabs = ["today": 0, "program": 1, "food": 2, "progress": 3, "coach": 4]
         if let screen, let tab = tabs[screen] { selectedTab = tab }
         if screen == "equipment" { showEquipment = true }
-        if let screen, screen.hasPrefix("kid") {
+        if screen == "family" || screen == "kidfamily" {
+            if screen == "kidfamily" { data = DemoData.makeKid() }
+            family = DemoData.family(me: data.mode == .kid ? "kid1" : "dad")
+            data.familyLink = FamilyLink(memberID: family?.me ?? "", name: "Sam", avatar: "🧔")
+            if screen == "family" { showFamily = true } else { selectedTab = 3 }
+        }
+        if let screen, screen.hasPrefix("kid"), screen != "kidfamily" {
             data = DemoData.makeKid()
             let kidTabs = ["kid": 0, "kidplate": 1, "kidrewards": 2]
             selectedTab = kidTabs[screen] ?? 0

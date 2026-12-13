@@ -23,6 +23,8 @@ struct TodayView: View {
                         travelBanner(gym)
                     }
 
+                    if ServerConfig.url != nil || store.family != nil { FamilyStrip() }
+
                     if let program, let day {
                         nextWorkout(program: program, day: day)
                     } else {

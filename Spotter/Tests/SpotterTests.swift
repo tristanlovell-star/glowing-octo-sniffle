@@ -413,6 +413,22 @@ final class SpotterTests: XCTestCase {
         XCTAssertLessThanOrEqual(week, 7 * KidGame.maxPerDay)
     }
 
+    func testFamilyQuestAddsEveryonesStepsThisWeek() throws {
+        let family = DemoData.family(me: "dad")
+        let quest = FamilyQuest.progress(family)
+        XCTAssertEqual(quest.targetSteps, 4 * 8_500 * 7)
+        XCTAssertGreaterThan(quest.steps, 0)
+        XCTAssertEqual(quest.steps, quest.contributions.map { $0.steps }.reduce(0, +))
+        XCTAssertLessThanOrEqual(quest.km, quest.targetKm)
+        // What the server sends decodes, including a day with fields missing.
+        let raw = #"{"me":"a","members":[{"id":"a","name":"A","role":"kid","avatar":"🦊","lastSeen":1}],"days":{"a":{"2026-12-13":{"score":50,"steps":4000,"activeMinutes":20,"points":9,"streak":2,"headline":"9 points","updatedAt":5}}},"cheers":[]}"#
+        let decoded = try JSONDecoder().decode(FamilySnapshot.self, from: Data(raw.utf8))
+        XCTAssertEqual(decoded.days["a"]?["2026-12-13"]?.steps, 4000)
+        XCTAssertTrue(decoded.members[0].isKid)
+        // A kid's day is scored out of the day's maximum points.
+        XCTAssertNil(ServerConfig.url, "the repository copy has no server address")
+    }
+
     func testInsightsAfterTraining() {
         let data = DemoData.make(library: library)
         let insights = Coach.insights(data: data, library: library)

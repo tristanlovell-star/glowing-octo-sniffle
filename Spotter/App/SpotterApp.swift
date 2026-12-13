@@ -26,9 +26,11 @@ struct SpotterApp: App {
                 if store.data.activeSession != nil, store.demoScreen == nil { await LiveWorkout.shared.recover() }
                 await store.refreshHealth()
                 await store.refreshKidDay()
+                await store.syncFamily()
             }
         }
         .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await store.syncFamily() } }
             if phase != .active { store.saveNow() }
         }
     }
@@ -54,6 +56,11 @@ struct RootView: View {
             CoachView()
                 .tabItem { Label("Coach", systemImage: "bubble.left.and.text.bubble.right") }
                 .tag(4)
+        }
+        .sheet(isPresented: $store.showFamily) {
+            FamilyView(asSheet: true)
+                .environmentObject(store)
+                .tint(.orange)
         }
         .sheet(isPresented: $store.showEquipment) {
             EquipmentView()

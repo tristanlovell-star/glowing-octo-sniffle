@@ -1,13 +1,19 @@
 // Spotter family server. No dependencies: plain Node.
 //
-// Today it does one job: lets family members who can't use TestFlight (children under 13) install
-// the app straight from a web page, after entering the family code. The app file never has a
-// guessable address: its download path contains a token derived from the family code.
+// Three jobs:
+//   1. Lets family members who can't use TestFlight (children under 13) install the app straight
+//      from a web page, after entering the family code. The app file never has a guessable address:
+//      its download path contains a token derived from the family code.
+//   2. Family sharing: who's in the family, each person's daily progress, and cheers.
+//   3. Relays AI requests to Claude with a key that stays on the server, and counts each person's usage.
 //
 // Configuration (environment):
 //   FAMILY_CODE  the passphrase the family shares (set from the SPOTTER_FAMILY_CODE GitHub secret)
 //   PORT         defaults to 8080
 //   DIST_DIR     where Spotter.ipa and meta.json live (defaults to ./dist)
+//   DATA_DIR     where family data is kept (a fly.io volume in production; defaults to ./data)
+//   CLAUDE_KEY   the Claude API key used for relayed AI requests
+//   AI_LIMIT_ADULT, AI_LIMIT_KID  monthly allowance per person in US dollars (defaults 20 and 5)
 
 const http = require("node:http");
 const fs = require("node:fs");
@@ -180,12 +186,289 @@ function send(res, status, type, body, extra = {}) {
   res.end(body);
 }
 
+
+// ---------------------------------------------------------------------------------------------
+// Family sharing and the AI relay
+//
+// Everything a family shares lives in one small JSON file on the server's disk. Phones join with
+// the family code and get their own token; after that the code is never sent again.
+// What's shared is deliberately limited to activity and encouragement: daily progress against
+// each person's own goal, steps, active minutes, kids' points, and cheers. No weight, body fat
+// or food detail ever comes here.
+// ---------------------------------------------------------------------------------------------
+
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
+const STORE = path.join(DATA_DIR, "family.json");
+const CLAUDE_KEY = (process.env.CLAUDE_KEY || "").trim();
+const ANTHROPIC_URL = process.env.ANTHROPIC_URL || "https://api.anthropic.com/v1/messages";
+const AI_LIMIT = { adult: Number(process.env.AI_LIMIT_ADULT || 20), kid: Number(process.env.AI_LIMIT_KID || 5) };
+const ALLOWED_MODELS = new Set(["claude-opus-5-5"]);
+
+let db = { members: [], days: {}, cheers: [], usage: [] };
+try {
+  db = { ...db, ...JSON.parse(fs.readFileSync(STORE, "utf8")) };
+} catch {
+  // First run: nothing saved yet.
+}
+
+let saveTimer = null;
+function save() {
+  if (saveTimer) return;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    try {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      fs.writeFileSync(STORE + ".tmp", JSON.stringify(db));
+      fs.renameSync(STORE + ".tmp", STORE);
+    } catch (error) {
+      console.error("Couldn't save family data:", error.message);
+    }
+  }, 200);
+}
+
+function json(res, status, body) {
+  return send(res, status, "application/json; charset=utf-8", JSON.stringify(body));
+}
+
+function fail(res, status, message) {
+  return json(res, status, { error: { message } });
+}
+
+function clean(text, max) {
+  return String(text || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, max);
+}
+
+function hashToken(token) {
+  return crypto.createHash("sha256").update(token).digest("hex");
+}
+
+function memberFor(req) {
+  const header = String(req.headers.authorization || "");
+  if (!header.startsWith("Bearer ")) return null;
+  const hashed = hashToken(header.slice(7).trim());
+  return db.members.find((m) => m.tokenHash === hashed) || null;
+}
+
+function publicMember(m) {
+  return { id: m.id, name: m.name, role: m.role, avatar: m.avatar, lastSeen: m.lastSeen };
+}
+
+function validDay(day) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(day);
+}
+
+function monthOf(date) {
+  return new Date(date).toISOString().slice(0, 7);
+}
+
+/** US dollars at Claude Opus 5.5 list prices: $4 per million tokens in, $20 out. */
+function cost(entry) {
+  return (entry.input * 4 + entry.output * 20) / 1_000_000;
+}
+
+function spentThisMonth(memberId) {
+  const month = monthOf(Date.now());
+  return db.usage.filter((u) => u.member === memberId && monthOf(u.at) === month).reduce((sum, u) => sum + cost(u), 0);
+}
+
+function number(value, min, max) {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.min(Math.max(Math.round(n), min), max) : 0;
+}
+
+async function handleApi(req, res, url, ip) {
+  const route = `${req.method} ${url.pathname}`;
+
+  if (route === "POST /api/join") {
+    if (blocked(ip)) return fail(res, 429, "Too many tries. Wait ten minutes and try again.");
+    const body = JSON.parse(await readBody(req, 8192) || "{}");
+    if (!sameText(normalise(body.code), normalise(FAMILY_CODE))) {
+      recordFailure(ip);
+      return fail(res, 403, "That's not the family code.");
+    }
+    const name = clean(body.name, 30);
+    if (!name) return fail(res, 400, "A name is needed.");
+    if (db.members.length >= 12) return fail(res, 400, "This family is full.");
+    const token = crypto.randomBytes(32).toString("hex");
+    const member = {
+      id: crypto.randomUUID(), name, role: body.role === "kid" ? "kid" : "adult",
+      avatar: clean(body.avatar, 8) || "🙂", joinedAt: Date.now(), lastSeen: Date.now(), tokenHash: hashToken(token),
+    };
+    db.members.push(member);
+    save();
+    return json(res, 200, { member: publicMember(member), token });
+  }
+
+  const me = memberFor(req);
+  if (!me) return fail(res, 401, "Join the family again from Settings.");
+  me.lastSeen = Date.now();
+
+  if (route === "PUT /api/me") {
+    const body = JSON.parse(await readBody(req, 8192) || "{}");
+    if (clean(body.name, 30)) me.name = clean(body.name, 30);
+    if (clean(body.avatar, 8)) me.avatar = clean(body.avatar, 8);
+    save();
+    return json(res, 200, { member: publicMember(me) });
+  }
+
+  if (route === "DELETE /api/me") {
+    db.members = db.members.filter((m) => m.id !== me.id);
+    delete db.days[me.id];
+    db.cheers = db.cheers.filter((c) => c.from !== me.id && c.to !== me.id);
+    save();
+    return json(res, 200, { ok: true });
+  }
+
+  const dayMatch = url.pathname.match(/^\/api\/days\/(\d{4}-\d{2}-\d{2})$/);
+  if (req.method === "PUT" && dayMatch) {
+    const body = JSON.parse(await readBody(req, 8192) || "{}");
+    const mine = (db.days[me.id] = db.days[me.id] || {});
+    mine[dayMatch[1]] = {
+      score: number(body.score, 0, 100),
+      steps: number(body.steps, 0, 200000),
+      activeMinutes: number(body.activeMinutes, 0, 1440),
+      points: number(body.points, 0, 1000),
+      streak: number(body.streak, 0, 10000),
+      headline: clean(body.headline, 80),
+      updatedAt: Date.now(),
+    };
+    // Keep five weeks per person.
+    const keep = Object.keys(mine).sort().slice(-35);
+    for (const day of Object.keys(mine)) if (!keep.includes(day)) delete mine[day];
+    save();
+    return json(res, 200, { ok: true });
+  }
+
+  if (route === "GET /api/family") {
+    const since = new Date(Date.now() - 15 * 86400000).toISOString().slice(0, 10);
+    const days = {};
+    for (const m of db.members) {
+      days[m.id] = Object.fromEntries(Object.entries(db.days[m.id] || {}).filter(([day]) => day >= since));
+    }
+    save();
+    return json(res, 200, { me: me.id, members: db.members.map(publicMember), days, cheers: db.cheers.slice(-60) });
+  }
+
+  if (route === "POST /api/cheers") {
+    const body = JSON.parse(await readBody(req, 8192) || "{}");
+    const to = db.members.find((m) => m.id === body.to);
+    if (!to || to.id === me.id) return fail(res, 400, "Pick someone else in the family.");
+    // Kids can only send the preset reactions; no free text between phones for them.
+    const text = me.role === "kid" ? "" : clean(body.text, 120);
+    const cheer = { id: crypto.randomUUID(), from: me.id, to: to.id, emoji: clean(body.emoji, 8) || "👏", text, at: Date.now() };
+    const recent = db.cheers.filter((c) => c.from === me.id && Date.now() - c.at < 3600000).length;
+    if (recent >= 30) return fail(res, 429, "That's a lot of cheering. Try again later.");
+    db.cheers.push(cheer);
+    db.cheers = db.cheers.slice(-300);
+    save();
+    return json(res, 200, { cheer });
+  }
+
+  if (route === "GET /api/usage") {
+    if (me.role !== "adult") return fail(res, 403, "Grown-ups only.");
+    const month = monthOf(Date.now());
+    const rows = db.members.map((m) => {
+      const used = db.usage.filter((u) => u.member === m.id && monthOf(u.at) === month);
+      const byFeature = {};
+      for (const u of used) {
+        const row = (byFeature[u.feature] = byFeature[u.feature] || { requests: 0, cost: 0 });
+        row.requests += 1;
+        row.cost += cost(u);
+      }
+      return {
+        id: m.id, name: m.name, role: m.role, requests: used.length,
+        cost: used.reduce((sum, u) => sum + cost(u), 0), limit: AI_LIMIT[m.role] ?? AI_LIMIT.adult, features: byFeature,
+      };
+    });
+    return json(res, 200, { month, members: rows });
+  }
+
+  if (route === "POST /api/ai/messages") return relay(req, res, me);
+
+  return fail(res, 404, "Not found");
+}
+
+/** Passes a request to Claude using the family's key, which never leaves the server. */
+async function relay(req, res, me) {
+  if (!CLAUDE_KEY) return fail(res, 503, "The AI coach isn't set up on the family server.");
+  const limit = AI_LIMIT[me.role] ?? AI_LIMIT.adult;
+  if (spentThisMonth(me.id) >= limit) {
+    return fail(res, 402, `This month's AI allowance ($${limit}) is used up. It resets on the 1st.`);
+  }
+  let body;
+  try {
+    body = JSON.parse(await readBody(req, 30 * 1024 * 1024));
+  } catch {
+    return fail(res, 400, "That request couldn't be read.");
+  }
+  if (!ALLOWED_MODELS.has(body.model)) return fail(res, 400, "That model isn't available here.");
+  body.stream = true;
+  body.max_tokens = Math.min(Number(body.max_tokens) || 16000, 32000);
+  const feature = clean(req.headers["x-spotter-feature"], 40) || "Other";
+
+  const headers = { "content-type": "application/json", "x-api-key": CLAUDE_KEY, "anthropic-version": "2026-10-21" };
+  const beta = String(req.headers["anthropic-beta"] || "");
+  if (/^[a-z0-9,\- ]{1,200}$/.test(beta)) headers["anthropic-beta"] = beta;
+
+  let upstream;
+  try {
+    upstream = await fetch(ANTHROPIC_URL, { method: "POST", headers, body: JSON.stringify(body) });
+  } catch {
+    return fail(res, 502, "Couldn't reach the AI coach. Try again.");
+  }
+  res.writeHead(upstream.status, {
+    "Content-Type": upstream.headers.get("content-type") || "application/json",
+    "Cache-Control": "no-store",
+  });
+  if (!upstream.body) return res.end();
+
+  // Pass the stream straight through, reading the token counts as they go by.
+  const usage = { input: 0, output: 0 };
+  const decoder = new TextDecoder();
+  let pending = "";
+  try {
+    for await (const chunk of upstream.body) {
+      res.write(chunk);
+      pending += decoder.decode(chunk, { stream: true });
+      const lines = pending.split("\n");
+      pending = lines.pop();
+      for (const line of lines) {
+        if (!line.startsWith("data:")) continue;
+        try {
+          const event = JSON.parse(line.slice(5));
+          if (event.type === "message_start" && event.message && event.message.usage) {
+            const u = event.message.usage;
+            usage.input = (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
+          }
+          if (event.type === "message_delta" && event.usage && event.usage.output_tokens) usage.output = event.usage.output_tokens;
+        } catch {
+          // Not JSON (a keep-alive, say): nothing to count.
+        }
+      }
+    }
+  } catch {
+    // The phone or Claude went away mid-answer; record what was used so far.
+  }
+  res.end();
+  if (usage.input + usage.output > 0) {
+    db.usage.push({ member: me.id, at: Date.now(), feature, input: usage.input, output: usage.output });
+    const cutoff = Date.now() - 400 * 86400000;
+    db.usage = db.usage.filter((u) => u.at >= cutoff);
+    save();
+  }
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
   const host = req.headers.host || "localhost";
   const ip = String(req.headers["fly-client-ip"] || req.socket.remoteAddress || "unknown");
   try {
     if (req.method === "GET" && url.pathname === "/healthz") return send(res, 200, "text/plain", "ok");
+
+    if (url.pathname.startsWith("/api/")) {
+      if (!FAMILY_CODE) return fail(res, 503, "The family code hasn't been set up yet.");
+      return await handleApi(req, res, url, ip);
+    }
 
     if (!FAMILY_CODE) return send(res, 503, "text/html; charset=utf-8", page("Spotter", "<h1>Spotter</h1><p>The family code hasn't been set up yet.</p>"));
 
@@ -215,6 +498,7 @@ const server = http.createServer(async (req, res) => {
 
     return send(res, 404, "text/plain", "Not found");
   } catch (error) {
+    if (res.headersSent) return res.end();
     return send(res, 400, "text/plain", "Bad request");
   }
 });
