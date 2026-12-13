@@ -101,6 +101,11 @@ final class AppStore: ObservableObject {
         let tabs = ["today": 0, "program": 1, "food": 2, "progress": 3, "coach": 4]
         if let screen, let tab = tabs[screen] { selectedTab = tab }
         if screen == "equipment" { showEquipment = true }
+        if let screen, screen.hasPrefix("kid") {
+            data = DemoData.makeKid()
+            let kidTabs = ["kid": 0, "kidplate": 1, "kidrewards": 2]
+            selectedTab = kidTabs[screen] ?? 0
+        }
         if screen == "travel" {
             var hotel = Gym(name: "Hotel gym, Sydney", kind: .travel)
             for type in GymPreset.hotel.equipment { hotel.add(type) }
@@ -268,6 +273,29 @@ final class AppStore: ObservableObject {
     /// Today's recovery read from Apple Health and recent training.
     var readiness: Readiness? {
         Recovery.assess(health: data.health, sessions: data.sessions)
+    }
+
+    // MARK: Kids mode
+
+    /// Today's habit record, created on first use.
+    var kidToday: KidDay {
+        let today = Calendar.current.startOfDay(for: Date())
+        return data.kidDays.first { Calendar.current.isDate($0.day, inSameDayAs: today) } ?? KidDay(day: today)
+    }
+
+    func updateKidDay(_ change: (inout KidDay) -> Void) {
+        let today = Calendar.current.startOfDay(for: Date())
+        if let index = data.kidDays.firstIndex(where: { Calendar.current.isDate($0.day, inSameDayAs: today) }) {
+            change(&data.kidDays[index])
+        } else {
+            var day = KidDay(day: today)
+            change(&day)
+            data.kidDays.append(day)
+        }
+    }
+
+    var platesToday: [PlateCheck] {
+        data.plates.filter { Calendar.current.isDateInToday($0.date) }.sorted { $0.date < $1.date }
     }
 
     // MARK: Food

@@ -9,7 +9,11 @@ struct SpotterApp: App {
         WindowGroup {
             Group {
                 if store.data.onboarded {
-                    RootView()
+                    if store.data.mode == .kid {
+                        KidRootView()
+                    } else {
+                        RootView()
+                    }
                 } else {
                     OnboardingView()
                 }
@@ -21,6 +25,7 @@ struct SpotterApp: App {
                 if store.demoScreen == nil { WatchBridge.shared.activate(store: store) }
                 if store.data.activeSession != nil, store.demoScreen == nil { await LiveWorkout.shared.recover() }
                 await store.refreshHealth()
+                await store.refreshKidDay()
             }
         }
         .onChange(of: scenePhase) { _, phase in

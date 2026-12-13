@@ -293,6 +293,13 @@ struct AppData: Codable {
     var energy: [DayEnergy] = []
     /// Weight and body fat from the scales, one point per day, refreshed from Apple Health.
     var body: [BodyPoint] = []
+    // Kids mode
+    var mode: AppMode = .adult
+    var kid = KidProfile()
+    var kidDays: [KidDay] = []
+    var plates: [PlateCheck] = []
+    var rewards = RewardSettings()
+    var payouts: [Payout] = []
 
     init() {}
 
@@ -315,5 +322,11 @@ struct AppData: Codable {
         nutrition = try c.decodeIfPresent(NutritionSettings.self, forKey: .nutrition) ?? NutritionSettings()
         energy = try c.decodeIfPresent([DayEnergy].self, forKey: .energy) ?? []
         body = try c.decodeIfPresent([BodyPoint].self, forKey: .body) ?? []
+        mode = try c.decodeIfPresent(AppMode.self, forKey: .mode) ?? .adult
+        kid = try c.decodeIfPresent(KidProfile.self, forKey: .kid) ?? KidProfile()
+        kidDays = try c.decodeIfPresent([KidDay].self, forKey: .kidDays) ?? []
+        plates = try c.decodeIfPresent([PlateCheck].self, forKey: .plates) ?? []
+        rewards = try c.decodeIfPresent(RewardSettings.self, forKey: .rewards) ?? RewardSettings()
+        payouts = try c.decodeIfPresent([Payout].self, forKey: .payouts) ?? []
     }
 }

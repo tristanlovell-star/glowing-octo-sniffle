@@ -13,8 +13,17 @@ struct OnboardingView: View {
     @State private var building = false
     @State private var buildNote: String?
     @State private var healthConnected = false
+    @State private var kidSetup = false
 
     var body: some View {
+        if kidSetup {
+            KidSetupView { kidSetup = false }
+        } else {
+            adultSetup
+        }
+    }
+
+    private var adultSetup: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 18) {
@@ -199,6 +208,9 @@ struct OnboardingView: View {
             switch step {
             case .welcome:
                 Button("Get started") { go(1) }.buttonStyle(BigButtonStyle())
+                Button("Set up for a kid") { kidSetup = true }
+                    .font(.subheadline.weight(.medium))
+                    .padding(.top, 2)
             case .coach:
                 Button(apiKey.trimmingCharacters(in: .whitespaces).isEmpty ? "Skip for now" : "Save key and continue") {
                     let trimmed = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)

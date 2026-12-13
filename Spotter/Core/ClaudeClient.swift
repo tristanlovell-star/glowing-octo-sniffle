@@ -460,6 +460,74 @@ struct ClaudeClient {
         return ideas
     }
 
+    // MARK: - Plate check (kids)
+
+    struct PlateReview: Decodable {
+        var title: String
+        var foods: [String]
+        var groups: [String]
+        var portion: String
+        var cheer: String
+        var tip: String
+        var calories: Int
+    }
+
+    /// Looks at a child's meal for what's on the plate. The child sees food groups, a portion check and
+    /// encouragement; never calories or anything about weight.
+    func checkPlate(photo: Data?, description: String, age: Int) async throws -> PlateReview {
+        var content: [[String: Any]] = []
+        if let photo { content.append(Self.imageBlock(photo)) }
+        let said = description.trimmingCharacters(in: .whitespacesAndNewlines)
+        content.append(Self.textBlock("""
+        \(photo == nil ? "This is what I ate:" : "This is a photo of what I'm eating.") \(said.isEmpty ? "" : "\n\nWhat I said about it: \(said)")
+
+        I'm \(age) years old and live in Australia. Have a look at my plate.
+
+        - "title": a short, plain name for the meal.
+        - "foods": the separate foods you can see or I mentioned, in a few words each.
+        - "groups": which of these are on the plate, using the Australian Guide to Healthy Eating: \
+        vegetables (includes legumes and salad), fruit, protein (meat, fish, eggs, tofu, nuts, beans), \
+        grains (bread, rice, pasta, cereal, noodles), dairy (milk, cheese, yoghurt and alternatives), \
+        sometimes (lollies, chips, soft drink, cake, biscuits, fast food and other treat foods).
+        - "portion": how the amount compares with a usual serve for someone my age: small, justRight or large. \
+        When you can't really tell, say justRight.
+        - "cheer": one short, warm sentence about something good on this plate or about me checking it, \
+        written for a \(age)-year-old to read themselves.
+        - "tip": one short, friendly idea for next time, framed as something to add or try (a colour, a food \
+        group that's missing, a drink of water), never something to cut out. If the plate is already well \
+        balanced, make it a fun food fact instead.
+        - "calories": your best estimate of the energy in kilocalories, as a whole number. This goes only to \
+        my parent's records; I never see it.
+        """))
+        let schema = Schema.object([
+            "title": Schema.string,
+            "foods": Schema.array(Schema.string),
+            "groups": Schema.array(Schema.oneOf(FoodGroup.allCases.map(\.rawValue))),
+            "portion": Schema.oneOf(["small", "justRight", "large"]),
+            "cheer": Schema.string,
+            "tip": Schema.string,
+            "calories": Schema.integer,
+        ])
+        let system = """
+        You are the friendly plate checker in a family health app, talking to a child. The family's aim is \
+        for the child to enjoy a wide variety of foods, notice what's on their plate, and feel good about \
+        logging honestly, so that they grow up with an easy, positive relationship with food.
+
+        That is why, in "cheer" and "tip", you never mention calories, kilojoules, weight, body shape, \
+        dieting, or eating less, and you never call a food bad, junk, naughty or unhealthy, or make the \
+        child feel judged for a treat: treats are "sometimes foods", they're part of normal eating, and a \
+        child who logs one honestly has done exactly the right thing. Be specific to what's actually on the \
+        plate, sound like a kind coach rather than a teacher, and keep each to one sentence a child can read.
+        """
+        let text = try await send(feature: "Plate checks", system: system, messages: [Self.userMessage(content)],
+                                  schema: schema, effort: "medium")
+        guard let data = text.data(using: .utf8),
+              let review = try? JSONDecoder().decode(PlateReview.self, from: data) else {
+            throw ClaudeError.badResponse
+        }
+        return review
+    }
+
     // MARK: - Coach chat
 
     /// Continues the coach conversation. Photos attached to the most recent messages are included.

@@ -16,7 +16,7 @@ struct HealthKitManager {
             HKQuantityType(.heartRate), HKQuantityType(.vo2Max), HKQuantityType(.stepCount),
             HKQuantityType(.activeEnergyBurned), HKCategoryType(.sleepAnalysis),
             HKQuantityType(.heartRateVariabilitySDNN), HKQuantityType(.basalEnergyBurned),
-            HKQuantityType(.bodyFatPercentage),
+            HKQuantityType(.bodyFatPercentage), HKQuantityType(.appleExerciseTime), HKQuantityType(.appleMoveTime),
             HKObjectType.workoutType(), HKCharacteristicType(.dateOfBirth),
         ]
     }
@@ -84,6 +84,21 @@ struct HealthKitManager {
             predicates: [.quantitySample(type: HKQuantityType(id), predicate: range)],
             sortDescriptors: [SortDescriptor(\.endDate)])
         return (try? await descriptor.result(for: store)) ?? []
+    }
+
+    /// A kid's activity for today: steps, active minutes from the Watch (nil without one), and last night's sleep.
+    func kidActivity(now: Date = Date()) async -> (steps: Int, activeMinutes: Int?, sleepHours: Double?) {
+        guard isAvailable else { return (0, nil, nil) }
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: now)
+        let lastEvening = calendar.date(byAdding: .hour, value: -6, to: today) ?? today
+        let steps = await sum(.stepCount, unit: .count(), from: today, to: now) ?? 0
+        let exercise = await sum(.appleExerciseTime, unit: .minute(), from: today, to: now)
+        // Younger kids' Watches count "move minutes" instead of calories; use whichever is larger.
+        let move = await sum(.appleMoveTime, unit: .minute(), from: today, to: now)
+        let minutes = [exercise, move].compactMap { $0 }.max()
+        let sleep = await asleepHours(from: lastEvening, to: now)
+        return (Int(steps.rounded()), minutes.map { Int($0.rounded()) }, sleep)
     }
 
     func snapshot() async -> HealthSnapshot {

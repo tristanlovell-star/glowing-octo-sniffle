@@ -377,6 +377,42 @@ final class SpotterTests: XCTestCase {
         XCTAssertEqual(summary.rows.first?.feature, "Coach chat")
     }
 
+    func testKidsPointsRewardHabitsAndHonestLogging() {
+        var data = AppData()
+        data.mode = .kid
+        let today = Calendar.current.startOfDay(for: Date())
+        // A great day: every quest done.
+        data.kidDays = [KidDay(day: today, steps: 11_000, activeMinutes: 65, sleepHours: 10, water: 5, playedOutside: true)]
+        data.plates = (0..<4).map { index in
+            PlateCheck(date: today.addingTimeInterval(Double(7 + index * 4) * 3600), title: "Plate \(index)",
+                       groups: index < 3 ? [.vegetables, .protein] : [.sometimes])
+        }
+        XCTAssertEqual(KidGame.points(on: today, data: data), KidGame.maxPerDay)
+
+        // A treat-only plate still earns the logging point: honesty is what's rewarded.
+        var treats = AppData()
+        treats.plates = [PlateCheck(date: today.addingTimeInterval(3600 * 15), title: "Ice cream", groups: [.sometimes])]
+        XCTAssertEqual(KidGame.points(on: today, data: treats), 1)
+
+        // Without a Watch, the active and sleep quests can be ticked by hand.
+        var noWatch = AppData()
+        noWatch.kidDays = [KidDay(day: today, steps: 5_000, bedOnTime: true, activeByHand: true)]
+        XCTAssertEqual(KidGame.points(on: today, data: noWatch), 4 + 2 + 2)
+
+        // Pocket money: 100 points is $10, capped at $15.
+        let rewards = RewardSettings()
+        XCTAssertEqual(KidGame.dollars(points: 100, rewards: rewards), 10)
+        XCTAssertEqual(KidGame.dollars(points: 70, rewards: rewards), 7)
+        XCTAssertEqual(KidGame.dollars(points: 147, rewards: rewards), 14.7, accuracy: 0.001)
+        XCTAssertEqual(KidGame.dollars(points: 400, rewards: rewards), 15)
+
+        let demo = DemoData.makeKid()
+        let week = KidGame.weekPoints(starting: KidGame.weekStart(Date().addingTimeInterval(-7 * 86400)), data: demo)
+        print("SPOTTER| kid demo: last week \(week) points = $\(KidGame.dollars(points: week, rewards: demo.rewards)), streak \(KidGame.streak(data: demo)), badges \(KidGame.badges(data: demo).filter(\.earned).map(\.title))")
+        XCTAssertGreaterThan(week, 60)
+        XCTAssertLessThanOrEqual(week, 7 * KidGame.maxPerDay)
+    }
+
     func testInsightsAfterTraining() {
         let data = DemoData.make(library: library)
         let insights = Coach.insights(data: data, library: library)

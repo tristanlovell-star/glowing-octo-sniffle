@@ -3,6 +3,37 @@ import Foundation
 /// Sample data for previews, tests and screenshots: a set-up user with a few weeks of training.
 /// Only used when the app is launched with the `-demo` argument; never touches saved data.
 enum DemoData {
+    /// A kid a couple of weeks into using the app.
+    static func makeKid(now: Date = Date()) -> AppData {
+        var data = AppData()
+        data.onboarded = true
+        data.mode = .kid
+        data.healthEnabled = true
+        data.kid = KidProfile(name: "Alex", age: 10, avatar: "🦊", parentPIN: "1234")
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: now)
+        func plate(_ title: String, _ meal: Meal, _ hour: Int, _ daysAgo: Int, _ groups: [FoodGroup], _ foods: [String]) -> PlateCheck {
+            let date = calendar.date(byAdding: .hour, value: hour, to: calendar.date(byAdding: .day, value: -daysAgo, to: today) ?? today) ?? now
+            return PlateCheck(date: date, meal: meal, title: title, foods: foods, groups: groups, portion: .justRight,
+                              cheer: "Great colours on this plate, and well done for checking it!",
+                              tip: "Next time, try adding something crunchy and green.", calories: 450)
+        }
+        for back in 0..<12 {
+            guard let day = calendar.date(byAdding: .day, value: -back, to: today) else { continue }
+            let good = back % 4 != 3
+            data.kidDays.append(KidDay(day: day, steps: back == 0 ? 6_400 : (good ? 10_800 + back * 150 : 5_200),
+                                       activeMinutes: back == 0 ? 38 : (good ? 66 : 25), sleepHours: good ? 9.8 : 8.6,
+                                       water: back == 0 ? 3 : (good ? 5 : 2), playedOutside: good))
+            data.plates.append(plate("Weet-Bix with banana and milk", .breakfast, 7, back, [.grains, .fruit, .dairy], ["Weet-Bix", "Banana", "Milk"]))
+            data.plates.append(plate("Ham and salad sandwich with an apple", .lunch, 12, back, [.grains, .protein, .vegetables, .fruit], ["Sandwich", "Apple"]))
+            if back > 0 {
+                data.plates.append(plate("Spaghetti bolognese with broccoli", .dinner, 18, back, [.grains, .protein, .vegetables], ["Spaghetti", "Beef mince sauce", "Broccoli"]))
+                if good { data.plates.append(plate("Yoghurt and a biscuit", .snack, 15, back, [.dairy, .sometimes], ["Yoghurt", "Biscuit"])) }
+            }
+        }
+        return data
+    }
+
     static func make(library: ExerciseLibrary = .shared, now: Date = Date()) -> AppData {
         var data = AppData()
         data.onboarded = true

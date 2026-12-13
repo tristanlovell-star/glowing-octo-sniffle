@@ -73,7 +73,7 @@ extension AppStore {
 
     /// Pulls the latest numbers from Apple Health and fills any profile gaps from them.
     func refreshHealth() async {
-        guard data.healthEnabled, demoScreen == nil else { return }
+        guard data.healthEnabled, demoScreen == nil, data.mode == .adult else { return }
         // Asks only for data types added since access was first granted (e.g. heart-rate variability).
         _ = await HealthKitManager.shared.requestAccess()
         let snap = await HealthKitManager.shared.snapshot()
@@ -90,9 +90,23 @@ extension AppStore {
         if data.profile.age == nil, let age = snap.age { data.profile.age = age }
     }
 
+    /// Copies today's activity from Apple Health into the kid's day.
+    func refreshKidDay() async {
+        guard data.mode == .kid, data.healthEnabled, demoScreen == nil else { return }
+        _ = await HealthKitManager.shared.requestAccess()
+        let activity = await HealthKitManager.shared.kidActivity()
+        updateKidDay { day in
+            // Health can't be read while the phone is locked: never replace real numbers with zeros.
+            day.steps = max(day.steps, activity.steps)
+            if let minutes = activity.activeMinutes { day.activeMinutes = max(day.activeMinutes ?? 0, minutes) }
+            if let sleep = activity.sleepHours { day.sleepHours = sleep }
+        }
+    }
+
     func connectHealth() async {
         let granted = await HealthKitManager.shared.requestAccess()
         data.healthEnabled = granted
         if granted { await refreshHealth() }
+        if granted { await refreshKidDay() }
     }
 }
