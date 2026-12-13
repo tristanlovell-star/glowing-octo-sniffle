@@ -272,8 +272,16 @@ jobs:
             flyctl secrets set "CLAUDE_KEY=$SPOTTER_CLAUDE_KEY" --app "$APP" --stage > /dev/null
           fi
           # Family data lives on a small disk that survives deploys.
+          # Put the disk wherever the server already runs (fly.io picks the nearest available region).
+          REGION=$(flyctl machine list --app "$APP" --json 2>/dev/null | python3 -c "import json,sys; m=json.load(sys.stdin); print(m[0]['region'] if m else '')" 2>/dev/null || true)
+          if [ -z "$REGION" ]; then
+            REGION=$(flyctl volumes list --app "$APP" --json 2>/dev/null | python3 -c "import json,sys; v=json.load(sys.stdin); print(v[0]['region'] if v else '')" 2>/dev/null || true)
+          fi
+          REGION=${REGION:-syd}
+          echo "Server region: $REGION"
+          sed -i '' "s|^primary_region = .*|primary_region = \"$REGION\"|" fly.toml
           if ! flyctl volumes list --app "$APP" | grep -q spotter_data; then
-            flyctl volumes create spotter_data --app "$APP" --region syd --size 1 --yes
+            flyctl volumes create spotter_data --app "$APP" --region "$REGION" --size 1 --yes
             # A machine made before the disk existed can't have one attached, so start fresh.
             for machine in $(flyctl machine list --app "$APP" -q 2>/dev/null); do
               flyctl machine destroy "$machine" --app "$APP" --force || true
