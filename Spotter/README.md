@@ -70,6 +70,29 @@ determined who has the app file. Keep it to a dedicated key with a spend
 limit, share builds only with people you trust, and revoke the key in the
 Console if you ever need to cut access.
 
+### Installing on a child's iPhone (no TestFlight)
+
+Apple doesn't allow TestFlight for children under 13, so there's a second
+route: the **Spotter Install** workflow builds the app for direct install and
+publishes it on a small [fly.io](https://fly.io) server. Family members open
+the server's `/install` page in Safari, type the family code, and tap Install.
+
+One-time setup, as repository secrets:
+
+- `FLY_API_TOKEN`: a fly.io token.
+- `SPOTTER_FAMILY_CODE`: a passphrase you choose. It gates the install page,
+  so pick something a stranger wouldn't guess (four random words is good).
+- `SPOTTER_DEVICES`: one phone per line as `Name=identifier`, for example
+  `Sofia iPhone=00008120-000A1B2C3D4E5F6G`. To find the identifier, plug the
+  iPhone into a Mac, select it in Finder, and click the line of text under its
+  name until it shows the UDID; right-click to copy. A phone has to be in this
+  list before the build is made, so add new phones and publish again.
+
+Then bump the number in `Spotter/INSTALL` and push (or run the workflow from
+the Actions tab once it's on the default branch). The run's summary shows the
+install page address. Directly installed builds work for a year; publish again
+before then.
+
 **Without a key everything else still works**: equipment checklist, a built-in
 program planner, machine-busy alternatives and re-ordering, progression
 targets, coach insights, Apple Health and travel mode all run on the phone.
@@ -121,6 +144,7 @@ Capabilities. Needs Xcode 15+ and iOS 17+. HealthKit needs a real iPhone.
 App/         App entry point, icon, HealthKit entitlement
 Watch/       Apple Watch app (records the workout, mirrors it to the phone)
 Shared/      Messages the phone and watch exchange
+Server/      The family server on fly.io (direct-install page)
 Core/        Data model, exercise library, program builder, coaching logic,
              Claude API client, Apple Health, storage
 UI/          SwiftUI screens

@@ -1,0 +1,278 @@
+# Builds Spotter for direct install (no TestFlight) and publishes it on the family's fly.io server.
+# This is how children under 13, who can't use TestFlight, get the app.
+#
+# Starts when Spotter/INSTALL changes in a push, or from Actions → Spotter Install → Run workflow
+# once this file is on the default branch.
+#
+# Needs everything the TestFlight workflow needs, plus these repository secrets:
+#   FLY_API_TOKEN        a fly.io token
+#   SPOTTER_FAMILY_CODE  a passphrase you choose; family members type it to reach the install page
+#   SPOTTER_DEVICES      one phone per line as Name=identifier (the identifier is the phone's UDID)
+# Optional: SPOTTER_CLAUDE_KEY (shared AI key), and the FLY_APP_NAME variable to choose the server's name.
+name: Spotter Install
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "Spotter/INSTALL"
+
+concurrency:
+  group: spotter-install
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      BUNDLE_ID: ${{ vars.SPOTTER_BUNDLE_ID }}
+      TEAM_ID: ${{ vars.TEAM_ID }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      SPOTTER_FAMILY_CODE: ${{ secrets.SPOTTER_FAMILY_CODE }}
+      SPOTTER_DEVICES: ${{ secrets.SPOTTER_DEVICES }}
+      BUILD_NUMBER: ${{ github.run_number }}.${{ github.run_attempt }}
+    defaults:
+      run:
+        working-directory: Spotter
+    steps:
+      - name: Check setup
+        working-directory: .
+        run: |
+          missing=()
+          [ -n "$BUNDLE_ID" ]     || missing+=("variable SPOTTER_BUNDLE_ID")
+          [ -n "$TEAM_ID" ]       || missing+=("variable TEAM_ID")
+          [ -n "$ASC_KEY_ID" ]    || missing+=("secret ASC_KEY_ID")
+          [ -n "$ASC_ISSUER_ID" ] || missing+=("secret ASC_ISSUER_ID")
+          [ -n "$ASC_KEY_P8" ]    || missing+=("secret ASC_KEY_P8")
+          [ -n "$FLY_API_TOKEN" ] || missing+=("secret FLY_API_TOKEN")
+          [ -n "$SPOTTER_FAMILY_CODE" ] || missing+=("secret SPOTTER_FAMILY_CODE")
+          [ -n "$SPOTTER_DEVICES" ] || missing+=("secret SPOTTER_DEVICES")
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::Missing repository settings: ${missing[*]}. Add them under Settings → Secrets and variables → Actions."
+            exit 1
+          fi
+          echo "Bundle ID: $BUNDLE_ID   Build: $BUILD_NUMBER"
+
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          ../.github/scripts/select-xcode.sh
+          major=$(xcodebuild -version | awk 'NR==1{split($2,v,"."); print v[1]}')
+          if [ "$major" -lt 26 ]; then
+            echo "::error::This runner only has Xcode $major. App Store Connect needs Xcode 26 or later; switch runs-on back to macos-latest."
+            exit 1
+          fi
+
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Install App Store Connect API key
+        run: |
+          KEY_PATH="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          printf '%s\n' "$ASC_KEY_P8" > "$KEY_PATH"
+          chmod 600 "$KEY_PATH"
+          echo "KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
+
+      # Phones have to be registered with the developer account before they can install a build
+      # directly. SPOTTER_DEVICES is a secret with one phone per line: Name=identifier
+      - name: Register family phones
+        env:
+          SPOTTER_DEVICES: ${{ secrets.SPOTTER_DEVICES }}
+        run: |
+          python3 - <<'PY'
+          import base64, json, os, subprocess, sys, time, urllib.error, urllib.request
+
+          def b64(data):
+              return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+          def token():
+              header = {"alg": "ES256", "kid": os.environ["ASC_KEY_ID"], "typ": "JWT"}
+              claims = {"iss": os.environ["ASC_ISSUER_ID"], "iat": int(time.time()), "exp": int(time.time()) + 600,
+                        "aud": "appstoreconnect-v1"}
+              signing = b64(json.dumps(header).encode()) + "." + b64(json.dumps(claims).encode())
+              der = subprocess.run(["openssl", "dgst", "-sha256", "-sign", os.environ["KEY_PATH"]],
+                                   input=signing.encode(), capture_output=True, check=True).stdout
+              # openssl gives the signature as DER (two integers); a JWT wants them as 32 bytes each.
+              assert der[0] == 0x30
+              i = 2 if der[1] < 0x80 else 2 + (der[1] & 0x7F)
+              parts = []
+              for _ in range(2):
+                  assert der[i] == 0x02
+                  length = der[i + 1]
+                  parts.append(der[i + 2:i + 2 + length].lstrip(b"\x00").rjust(32, b"\x00"))
+                  i += 2 + length
+              return signing + "." + b64(parts[0] + parts[1])
+
+          def call(method, path, body=None):
+              request = urllib.request.Request("https://api.appstoreconnect.apple.com" + path, method=method,
+                                               data=json.dumps(body).encode() if body else None,
+                                               headers={"Authorization": "Bearer " + token(), "Content-Type": "application/json"})
+              try:
+                  with urllib.request.urlopen(request, timeout=60) as response:
+                      return response.status, json.load(response)
+              except urllib.error.HTTPError as error:
+                  return error.code, json.loads(error.read() or b"{}")
+
+          wanted = []
+          for line in os.environ.get("SPOTTER_DEVICES", "").splitlines():
+              if "=" in line:
+                  name, udid = line.split("=", 1)
+                  if name.strip() and udid.strip():
+                      wanted.append((name.strip(), udid.strip()))
+          if not wanted:
+              sys.exit("SPOTTER_DEVICES has no lines of the form Name=identifier")
+
+          status, listing = call("GET", "/v1/devices?limit=200")
+          if status != 200:
+              sys.exit("Couldn't list registered devices (HTTP %d): %s" % (status, [e.get("detail") for e in listing.get("errors", [])]))
+          known = {d["attributes"]["udid"].lower() for d in listing.get("data", [])}
+          added = 0
+          for index, (name, udid) in enumerate(wanted, 1):
+              if udid.lower() in known:
+                  continue
+              status, result = call("POST", "/v1/devices", {"data": {"type": "devices", "attributes": {
+                  "name": name, "udid": udid, "platform": "IOS"}}})
+              if status in (200, 201):
+                  added += 1
+              elif status != 409:
+                  # Identifiers are private, so say which line it was rather than printing it.
+                  sys.exit("Couldn't register the phone on line %d (HTTP %d): %s" % (
+                      index, status, [e.get("detail") for e in result.get("errors", [])]))
+          print("%d phone(s) listed, %d newly registered." % (len(wanted), added))
+          PY
+
+      # Optional: build a shared Claude API key into the app so testers don't need their own.
+      # Set the SPOTTER_CLAUDE_KEY secret (and, if you like, the SPOTTER_AI_MONTHLY_LIMIT variable,
+      # in US dollars per phone per month; default 20). Without the secret this step does nothing.
+      - name: Include the shared Claude API key
+        env:
+          SPOTTER_CLAUDE_KEY: ${{ secrets.SPOTTER_CLAUDE_KEY }}
+          SPOTTER_AI_MONTHLY_LIMIT: ${{ vars.SPOTTER_AI_MONTHLY_LIMIT }}
+        run: |
+          if [ -z "$SPOTTER_CLAUDE_KEY" ]; then
+            echo "::notice::No SPOTTER_CLAUDE_KEY secret set: testers will need to enter their own Claude API key."
+            exit 0
+          fi
+          python3 - <<'PY'
+          import os, re, secrets
+          key = os.environ["SPOTTER_CLAUDE_KEY"].strip().encode()
+          mask = secrets.token_bytes(len(key))
+          scrambled = bytes(a ^ b for a, b in zip(key, mask))
+          limit = os.environ.get("SPOTTER_AI_MONTHLY_LIMIT", "").strip()
+          limit = limit if re.fullmatch(r"\d+(\.\d+)?", limit) else "20"
+          path = "Core/BuiltInKey.swift"
+          source = open(path).read()
+          as_list = lambda data: "[" + ", ".join(str(b) for b in data) + "]"
+          source = source.replace("static let scrambled: [UInt8] = []", "static let scrambled: [UInt8] = " + as_list(scrambled))
+          source = source.replace("static let mask: [UInt8] = []", "static let mask: [UInt8] = " + as_list(mask))
+          source = re.sub(r"static let monthlyLimitUSD: Double = [0-9.]+", "static let monthlyLimitUSD: Double = " + limit, source)
+          assert "= [" + str(scrambled[0]) in source, "BuiltInKey.swift no longer has the expected placeholders"
+          open(path, "w").write(source)
+          print("Shared key included (%d characters); monthly limit per phone: $%s" % (len(key), limit))
+          PY
+
+      - name: Archive
+        run: |
+          # On a fresh runner Xcode can fail to save profiles it downloads
+          # ("Build input file cannot be found: ...mobileprovision") because
+          # these folders don't exist yet. Create them up front.
+          mkdir -p "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" \
+                   "$HOME/Library/MobileDevice/Provisioning Profiles"
+
+          archive() {
+            xcodebuild archive \
+              -project Spotter.xcodeproj \
+              -scheme Spotter \
+              -configuration Release \
+              -destination 'generic/platform=iOS' \
+              -archivePath "$RUNNER_TEMP/Spotter.xcarchive" \
+              -allowProvisioningUpdates \
+              -authenticationKeyPath "$KEY_PATH" \
+              -authenticationKeyID "$ASC_KEY_ID" \
+              -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+              DEVELOPMENT_TEAM="$TEAM_ID" \
+              BASE_BUNDLE_ID="$BUNDLE_ID" \
+              CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+              CODE_SIGN_STYLE=Automatic \
+              > archive.log 2>&1 || true
+            grep -E "error:|warning: .*[Pp]rovision|ARCHIVE|\*\* " archive.log || true
+            grep -q "ARCHIVE SUCCEEDED" archive.log
+          }
+
+          # Profiles created during the first attempt are on disk for the
+          # second, so one retry covers Xcode's provisioning race.
+          if ! archive; then
+            echo "::warning::Archive attempt 1 failed; retrying once now that signing profiles exist."
+            ls -la "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" || true
+            cp archive.log archive-attempt1.log
+            archive
+          fi
+
+      - name: Export for direct install
+        run: |
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>release-testing</string>
+            <key>destination</key><string>export</string>
+            <key>teamID</key><string>${TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>thinning</key><string>&lt;none&gt;</string>
+          </dict>
+          </plist>
+          PLIST
+          set -o pipefail
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/Spotter.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            > export.log 2>&1 || { grep -E "error|Error" export.log | head -20; exit 1; }
+          IPA=$(ls "$RUNNER_TEMP"/export/*.ipa | head -1)
+          mkdir -p Server/dist
+          cp "$IPA" Server/dist/Spotter.ipa
+          VERSION=$(/usr/libexec/PlistBuddy -c "Print :ApplicationProperties:CFBundleShortVersionString" "$RUNNER_TEMP/Spotter.xcarchive/Info.plist")
+          python3 -c "import json,sys,datetime; json.dump({'bundleId': sys.argv[1], 'version': sys.argv[2], 'build': sys.argv[3], 'builtAt': datetime.datetime.utcnow().isoformat() + 'Z'}, open('Server/dist/meta.json', 'w'))" "$BUNDLE_ID" "$VERSION" "$BUILD_NUMBER"
+          ls -la Server/dist
+
+      - name: Publish to the family server
+        working-directory: Spotter/Server
+        env:
+          FLY_APP: ${{ vars.FLY_APP_NAME || format('spotter-family-{0}', github.repository_owner) }}
+        run: |
+          brew install flyctl
+          APP=$(echo "$FLY_APP" | tr '[:upper:]' '[:lower:]')
+          flyctl apps create "$APP" 2>/dev/null || echo "Using existing app $APP"
+          # Staged, so the code takes effect with this deploy. The value never appears in the log.
+          flyctl secrets set "FAMILY_CODE=$SPOTTER_FAMILY_CODE" --app "$APP" --stage > /dev/null
+          flyctl deploy --app "$APP" --remote-only --ha=false
+          {
+            echo "### Spotter is ready to install"
+            echo "On each family iPhone, open **https://$APP.fly.dev/install** in Safari and enter the family code."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove API key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP"/AuthKey_*.p8
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: install-logs
+          path: |
+            Spotter/archive.log
+            Spotter/archive-attempt1.log
+          if-no-files-found: ignore
