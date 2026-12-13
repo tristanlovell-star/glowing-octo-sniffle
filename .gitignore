@@ -18,5 +18,5 @@ Spotter/App/Info.plist
 Spotter/build/
 Spotter/screenshots/
 Spotter/Watch/Info.plist
-Spotter/Server/dist/Spotter.ipa
-Spotter/Server/dist/meta.json
+Spotter/Server/dist/
+Spotter/Server/data/

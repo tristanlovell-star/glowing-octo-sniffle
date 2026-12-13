@@ -10,7 +10,7 @@
 // Configuration (environment):
 //   FAMILY_CODE  the passphrase the family shares (set from the SPOTTER_FAMILY_CODE GitHub secret)
 //   PORT         defaults to 8080
-//   DIST_DIR     where Spotter.ipa and meta.json live (defaults to ./dist)
+//   DIST_DIR     where the uploaded Spotter.ipa and meta.json live (defaults to DATA_DIR/dist)
 //   DATA_DIR     where family data is kept (a fly.io volume in production; defaults to ./data)
 //   CLAUDE_KEY   the Claude API key used for relayed AI requests
 //   AI_LIMIT_ADULT, AI_LIMIT_KID  monthly allowance per person in US dollars (defaults 20 and 5)
@@ -22,7 +22,8 @@ const crypto = require("node:crypto");
 
 const PORT = Number(process.env.PORT || 8080);
 const FAMILY_CODE = (process.env.FAMILY_CODE || "").trim();
-const DIST = process.env.DIST_DIR || path.join(__dirname, "dist");
+// The signed app is uploaded by the Install workflow and kept on the data disk.
+const DIST = process.env.DIST_DIR || path.join(process.env.DATA_DIR || path.join(__dirname, "data"), "dist");
 const IPA = path.join(DIST, "Spotter.ipa");
 
 function meta() {
@@ -36,6 +37,51 @@ function meta() {
 /** The download token: unguessable without the family code, and changes if the code changes. */
 function downloadToken() {
   return crypto.createHmac("sha256", FAMILY_CODE).update("spotter-install").digest("hex").slice(0, 32);
+}
+
+/** What the Install workflow must present to upload a build. Derived from the family code, like the download token. */
+function uploadToken() {
+  return crypto.createHmac("sha256", FAMILY_CODE).update("spotter-upload").digest("hex");
+}
+
+/** Saves an uploaded build to the data disk, replacing the previous one only once it has fully arrived. */
+function receiveBuild(req, res, url) {
+  const header = String(req.headers.authorization || "");
+  if (!header.startsWith("Bearer ") || !sameText(header.slice(7).trim(), uploadToken())) {
+    return send(res, 403, "text/plain", "Forbidden");
+  }
+  fs.mkdirSync(DIST, { recursive: true });
+  const partial = IPA + ".uploading";
+  const out = fs.createWriteStream(partial);
+  let size = 0;
+  let failed = false;
+  req.on("data", (chunk) => {
+    size += chunk.length;
+    if (size > 400 * 1024 * 1024 && !failed) {
+      failed = true;
+      req.destroy();
+      out.destroy();
+    }
+  });
+  req.pipe(out);
+  out.on("error", () => {
+    if (!res.headersSent) send(res, 500, "text/plain", "Couldn't save the build");
+  });
+  out.on("finish", () => {
+    if (failed || size < 1024) {
+      fs.rmSync(partial, { force: true });
+      return send(res, 400, "text/plain", "That doesn't look like a build");
+    }
+    fs.renameSync(partial, IPA);
+    const info = {
+      bundleId: String(url.searchParams.get("bundleId") || "").slice(0, 100),
+      version: String(url.searchParams.get("version") || "").slice(0, 20),
+      build: String(url.searchParams.get("build") || "").slice(0, 20),
+      builtAt: new Date().toISOString(),
+    };
+    fs.writeFileSync(path.join(DIST, "meta.json"), JSON.stringify(info));
+    send(res, 200, "application/json", JSON.stringify({ ok: true, bytes: size }));
+  });
 }
 
 function sameText(a, b) {
@@ -464,6 +510,11 @@ const server = http.createServer(async (req, res) => {
   const ip = String(req.headers["fly-client-ip"] || req.socket.remoteAddress || "unknown");
   try {
     if (req.method === "GET" && url.pathname === "/healthz") return send(res, 200, "text/plain", "ok");
+
+    if (req.method === "PUT" && url.pathname === "/admin/build") {
+      if (!FAMILY_CODE) return send(res, 503, "text/plain", "Not set up");
+      return receiveBuild(req, res, url);
+    }
 
     if (url.pathname.startsWith("/api/")) {
       if (!FAMILY_CODE) return fail(res, 503, "The family code hasn't been set up yet.");

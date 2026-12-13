@@ -1,4 +1,5 @@
-# Builds Spotter for direct install (no TestFlight) and publishes it on the family's fly.io server.
+# Builds Spotter for direct install (no TestFlight) and uploads it to the family's fly.io server
+# (which the Spotter Server workflow deploys).
 # This is how children under 13, who can't use TestFlight, get the app.
 #
 # Starts when Spotter/INSTALL changes in a push, or from Actions → Spotter Install → Run workflow
@@ -49,7 +50,6 @@ jobs:
           [ -n "$ASC_KEY_ID" ]    || missing+=("secret ASC_KEY_ID")
           [ -n "$ASC_ISSUER_ID" ] || missing+=("secret ASC_ISSUER_ID")
           [ -n "$ASC_KEY_P8" ]    || missing+=("secret ASC_KEY_P8")
-          [ -n "$FLY_API_TOKEN" ] || missing+=("secret FLY_API_TOKEN")
           [ -n "$SPOTTER_FAMILY_CODE" ] || missing+=("secret SPOTTER_FAMILY_CODE")
           [ -n "$SPOTTER_DEVICES" ] || missing+=("secret SPOTTER_DEVICES")
           if [ ${#missing[@]} -gt 0 ]; then
@@ -253,41 +253,22 @@ jobs:
           IPA=$(ls "$RUNNER_TEMP"/export/*.ipa | head -1)
           mkdir -p Server/dist
           cp "$IPA" Server/dist/Spotter.ipa
-          VERSION=$(/usr/libexec/PlistBuddy -c "Print :ApplicationProperties:CFBundleShortVersionString" "$RUNNER_TEMP/Spotter.xcarchive/Info.plist")
-          python3 -c "import json,sys,datetime; json.dump({'bundleId': sys.argv[1], 'version': sys.argv[2], 'build': sys.argv[3], 'builtAt': datetime.datetime.utcnow().isoformat() + 'Z'}, open('Server/dist/meta.json', 'w'))" "$BUNDLE_ID" "$VERSION" "$BUILD_NUMBER"
           ls -la Server/dist
 
-      - name: Publish to the family server
-        working-directory: Spotter/Server
+      # The server (deployed by the Spotter Server workflow) keeps the build on its data disk.
+      - name: Upload to the family server
         env:
           FLY_APP: ${{ vars.FLY_APP_NAME || format('spotter-family-{0}', github.repository_owner) }}
         run: |
-          brew install flyctl
           APP=$(echo "$FLY_APP" | tr '[:upper:]' '[:lower:]')
-          flyctl apps create "$APP" 2>/dev/null || echo "Using existing app $APP"
-          # Staged, so the code takes effect with this deploy. The value never appears in the log.
-          flyctl secrets set "FAMILY_CODE=$SPOTTER_FAMILY_CODE" --app "$APP" --stage > /dev/null
-          # The Claude key lives on the server, so phones in the family never hold it.
-          if [ -n "$SPOTTER_CLAUDE_KEY" ]; then
-            flyctl secrets set "CLAUDE_KEY=$SPOTTER_CLAUDE_KEY" --app "$APP" --stage > /dev/null
-          fi
-          # Family data lives on a small disk that survives deploys.
-          # Put the disk wherever the server already runs (fly.io picks the nearest available region).
-          REGION=$(flyctl machine list --app "$APP" --json 2>/dev/null | python3 -c "import json,sys; m=json.load(sys.stdin); print(m[0]['region'] if m else '')" 2>/dev/null || true)
-          if [ -z "$REGION" ]; then
-            REGION=$(flyctl volumes list --app "$APP" --json 2>/dev/null | python3 -c "import json,sys; v=json.load(sys.stdin); print(v[0]['region'] if v else '')" 2>/dev/null || true)
-          fi
-          REGION=${REGION:-syd}
-          echo "Server region: $REGION"
-          sed -i '' "s|^primary_region = .*|primary_region = \"$REGION\"|" fly.toml
-          if ! flyctl volumes list --app "$APP" | grep -q spotter_data; then
-            flyctl volumes create spotter_data --app "$APP" --region "$REGION" --size 1 --yes
-            # A machine made before the disk existed can't have one attached, so start fresh.
-            for machine in $(flyctl machine list --app "$APP" -q 2>/dev/null); do
-              flyctl machine destroy "$machine" --app "$APP" --force || true
-            done
-          fi
-          flyctl deploy --app "$APP" --remote-only --ha=false
+          TOKEN=$(python3 -c "import hashlib, hmac, os; print(hmac.new(os.environ['SPOTTER_FAMILY_CODE'].strip().encode(), b'spotter-upload', hashlib.sha256).hexdigest())")
+          echo "::add-mask::$TOKEN"
+          VERSION=$(/usr/libexec/PlistBuddy -c "Print :ApplicationProperties:CFBundleShortVersionString" "$RUNNER_TEMP/Spotter.xcarchive/Info.plist")
+          curl -fsS --retry 3 --retry-delay 5 -X PUT \
+            -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/octet-stream" \
+            --data-binary "@Server/dist/Spotter.ipa" \
+            "https://$APP.fly.dev/admin/build?bundleId=$BUNDLE_ID&version=$VERSION&build=$BUILD_NUMBER"
+          echo
           {
             echo "### Spotter is ready to install"
             echo "On each family iPhone, open **https://$APP.fly.dev/install** in Safari and enter the family code."

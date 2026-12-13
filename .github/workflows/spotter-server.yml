@@ -1,0 +1,101 @@
+# Deploys the Spotter family server to fly.io. Quick, and needs no Mac.
+# Runs when anything in Spotter/Server changes, or from Actions → Spotter Server → Run workflow
+# once this file is on the default branch.
+#
+# Repository secrets: FLY_API_TOKEN, SPOTTER_FAMILY_CODE, and optionally SPOTTER_CLAUDE_KEY.
+# Optional variables: FLY_APP_NAME, SPOTTER_AI_MONTHLY_LIMIT (adults), SPOTTER_AI_KID_LIMIT.
+name: Spotter Server
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "Spotter/Server/**"
+      - ".github/workflows/spotter-server.yml"
+
+concurrency:
+  group: spotter-server
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      SPOTTER_FAMILY_CODE: ${{ secrets.SPOTTER_FAMILY_CODE }}
+      SPOTTER_CLAUDE_KEY: ${{ secrets.SPOTTER_CLAUDE_KEY }}
+      AI_LIMIT_ADULT: ${{ vars.SPOTTER_AI_MONTHLY_LIMIT }}
+      AI_LIMIT_KID: ${{ vars.SPOTTER_AI_KID_LIMIT }}
+      FLY_APP: ${{ vars.FLY_APP_NAME || format('spotter-family-{0}', github.repository_owner) }}
+    defaults:
+      run:
+        working-directory: Spotter/Server
+    steps:
+      - name: Check setup
+        working-directory: .
+        run: |
+          if [ -z "$FLY_API_TOKEN" ] || [ -z "$SPOTTER_FAMILY_CODE" ]; then
+            echo "::notice::FLY_API_TOKEN or SPOTTER_FAMILY_CODE isn't set; nothing to deploy."
+            echo "SKIP=1" >> "$GITHUB_ENV"
+          fi
+
+      - uses: actions/checkout@v4
+        if: env.SKIP != '1'
+
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+        if: env.SKIP != '1'
+
+      - name: Check the server starts
+        if: env.SKIP != '1'
+        run: |
+          FAMILY_CODE=test PORT=8099 DATA_DIR="$RUNNER_TEMP/data" node server.js &
+          sleep 2
+          curl -fsS http://localhost:8099/healthz
+          kill %1
+
+      - name: Deploy
+        if: env.SKIP != '1'
+        run: |
+          APP=$(echo "$FLY_APP" | tr '[:upper:]' '[:lower:]')
+          flyctl apps create "$APP" 2>/dev/null || echo "Using existing app $APP"
+          # Staged, so they take effect with this deploy. Values never appear in the log.
+          flyctl secrets set "FAMILY_CODE=$SPOTTER_FAMILY_CODE" --app "$APP" --stage > /dev/null
+          if [ -n "$SPOTTER_CLAUDE_KEY" ]; then
+            flyctl secrets set "CLAUDE_KEY=$SPOTTER_CLAUDE_KEY" --app "$APP" --stage > /dev/null
+          fi
+          [ -n "$AI_LIMIT_ADULT" ] && flyctl secrets set "AI_LIMIT_ADULT=$AI_LIMIT_ADULT" --app "$APP" --stage > /dev/null
+          [ -n "$AI_LIMIT_KID" ] && flyctl secrets set "AI_LIMIT_KID=$AI_LIMIT_KID" --app "$APP" --stage > /dev/null
+
+          # Family data and the uploaded app live on a small disk that survives deploys.
+          if ! flyctl volumes list --app "$APP" | grep -q spotter_data; then
+            REGION=$(flyctl machine list --app "$APP" --json 2>/dev/null | python3 -c "import json,sys; m=json.load(sys.stdin); print(m[0]['region'] if m else '')" 2>/dev/null || true)
+            echo "Existing machine region: ${REGION:-none}"
+            created=""
+            for region in $REGION syd sin nrt lax; do
+              if flyctl volumes create spotter_data --app "$APP" --region "$region" --size 1 --yes; then
+                created=$region
+                break
+              fi
+              echo "::warning::Couldn't create the data disk in $region; trying the next region."
+            done
+            if [ -z "$created" ]; then
+              echo "::error::Couldn't create the data disk in any region."
+              flyctl platform regions || true
+              exit 1
+            fi
+            sed -i "s|^primary_region = .*|primary_region = \"$created\"|" fly.toml
+            # A machine made before the disk existed can't have one attached, so start fresh.
+            for machine in $(flyctl machine list --app "$APP" -q 2>/dev/null); do
+              flyctl machine destroy "$machine" --app "$APP" --force || true
+            done
+          else
+            REGION=$(flyctl volumes list --app "$APP" --json | python3 -c "import json,sys; v=json.load(sys.stdin); print(v[0]['region'])")
+            sed -i "s|^primary_region = .*|primary_region = \"$REGION\"|" fly.toml
+          fi
+          grep primary_region fly.toml
+
+          flyctl deploy --app "$APP" --remote-only --ha=false
+          sleep 5
+          curl -fsS "https://$APP.fly.dev/healthz" && echo " — server is up"
+          echo "Family server: https://$APP.fly.dev (install page at /install)" >> "$GITHUB_STEP_SUMMARY"
