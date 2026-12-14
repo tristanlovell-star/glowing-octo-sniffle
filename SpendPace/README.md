@@ -22,7 +22,7 @@ Face ID.
 | App | — | The same view in percentages; Face ID reveals dollar amounts, each bill, where the money has gone and the latest transactions |
 
 The bar is the whole month: dark grey is what has been spent, light grey is
-held for bills still to come, and the colour is what's left. The tick marks
+held for bills and planned one-offs still to come, and the colour is what's left. The tick marks
 where the grey should have reached by today at an even pace. Grey short of the
 tick is good; grey past it means you're spending ahead of pace.
 
@@ -35,7 +35,7 @@ tick is good; grey past it means you're spending ahead of pace.
 ## How the numbers are worked out
 
 ```
-left to spend = target − spent so far − forecast bills still to come
+left to spend = target − spent so far − forecast bills still to come − planned one-offs still to come
 per day       = left to spend ÷ days until the next pay day
 ```
 
@@ -54,6 +54,13 @@ per day       = left to spend ÷ days until the next pay day
   extra comes out of what's left; if it costs less, the difference is released
   once the bill's date has passed. A bill that's past its date with nothing
   paid stays set aside.
+- **Planned one-offs** are extras you add yourself in the app (**Add a planned
+  spend**): what it's for, a rough cost and a rough date, such as a term's dance
+  fees or extra Christmas presents. Each is set aside, like a bill, in the pay
+  month its date falls in, up to and including that day. After that the real
+  purchase is in "spent" instead. If you pay early, swipe right on it and tap
+  **Paid** so it isn't counted twice. One dated after the next pay day waits
+  for that pay month. They are stored only on the iPhone you add them on.
 - **Spent so far** is every purchase since pay landed, in your bank, credit
   card and cash accounts, **including pending transactions**. Refunds in an
   expense category reduce it.

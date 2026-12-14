@@ -118,6 +118,16 @@ final class AppModel: ObservableObject {
         await refresh()
     }
 
+    /// Adds, edits, ticks off or removes planned one-off spends, then recalculates.
+    func updatePlanned(_ change: (inout [PlannedSpend]) -> Void) async {
+        var updated = settings
+        change(&updated.plannedSpends)
+        // Forget items that are well in the past.
+        let cutoff = Day(Date()).adding(days: -60)
+        updated.plannedSpends.removeAll { $0.day < cutoff }
+        await save(updated)
+    }
+
     /// Accounts, categories and likely pay transactions, for the settings pickers.
     func loadSettingsLists() async {
         guard let key = Store.apiKey, let userID = settings.userID else { return }

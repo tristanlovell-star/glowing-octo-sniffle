@@ -3,6 +3,7 @@ import SwiftUI
 struct DashboardView: View {
     @EnvironmentObject private var model: AppModel
     @State private var showingSettings = false
+    @State private var editingPlanned: PlannedSpend?
 
     var body: some View {
         NavigationStack {
@@ -10,6 +11,7 @@ struct DashboardView: View {
                 if let snapshot = model.snapshot, let status = model.status {
                     summary(status)
                     breakdown(status)
+                    planned(snapshot, status)
                     bills(snapshot, status)
                     categories(snapshot, status)
                     transactions(snapshot)
@@ -59,6 +61,9 @@ struct DashboardView: View {
             }
             .sheet(isPresented: $showingSettings) {
                 SettingsView()
+            }
+            .sheet(item: $editingPlanned) { item in
+                PlannedSpendEditor(item: item, isNew: !model.settings.plannedSpends.contains { $0.id == item.id })
             }
         }
     }
@@ -135,13 +140,91 @@ struct DashboardView: View {
         return Section("This pay month") {
             row("Monthly target", figure(snapshot.target, of: status), detail: snapshot.period.payDetected ? "Pay landed \(SpendFormat.day(snapshot.period.start))" : "No pay found yet: using the usual pay day")
             row("Forecast bills", "− " + figure(snapshot.billsForecast, of: status), detail: "Set aside from day one")
-            row("Spending money for the month", figure(snapshot.discretionaryBudget, of: status))
+            if snapshot.plannedForecast > 0 {
+                row("Planned one-offs", "− " + figure(snapshot.plannedForecast, of: status), detail: "The extras you've added below")
+            }
+            row("Everyday spending money", figure(snapshot.discretionaryBudget, of: status))
             row("Spent so far", figure(snapshot.spent, of: status),
                 detail: snapshot.pendingCount > 0 ? "Includes \(snapshot.pendingCount) pending (\(figure(snapshot.pendingTotal, of: status)))" : "Bills paid and everyday spending",
                 color: Color.primary.opacity(0.55))
             row("Bills still to come", figure(snapshot.billsRemaining, of: status), color: Color.primary.opacity(0.25))
+            if snapshot.plannedForecast > 0 {
+                row("Planned one-offs still to come", figure(snapshot.plannedRemaining, of: status), color: Color.primary.opacity(0.25))
+            }
             row("Left to spend", figure(snapshot.available, of: status), color: status.pace.color, bold: true)
         }
+    }
+
+    private func planned(_ snapshot: SpendSnapshot, _ status: SpendStatus) -> some View {
+        // Everything from this pay month onwards, soonest first.
+        let items = model.settings.plannedSpends
+            .filter { $0.day >= snapshot.period.start }
+            .sorted { ($0.day, $0.title) < ($1.day, $1.title) }
+        return Section {
+            ForEach(items) { item in
+                let held = snapshot.planned.first { $0.id == item.id }?.remaining ?? 0
+                Button {
+                    Task {
+                        await model.unlock()
+                        if model.isUnlocked { editingPlanned = item }
+                    }
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.title).foregroundStyle(Color.primary).lineLimit(1)
+                            Text("\(SpendFormat.day(item.day)) · \(plannedNote(item, held: held, snapshot: snapshot, today: status.today))")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        Spacer()
+                        if item.isDone {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                        } else {
+                            Text(figure(item.amount, of: status, fine: true))
+                                .monospacedDigit()
+                                .foregroundStyle(held > 0 ? Color.primary : Color.secondary)
+                        }
+                    }
+                }
+                .swipeActions(edge: .trailing) {
+                    Button("Delete", role: .destructive) {
+                        Task { await model.updatePlanned { $0.removeAll { $0.id == item.id } } }
+                    }
+                }
+                .swipeActions(edge: .leading) {
+                    Button(item.isDone ? "Not paid" : "Paid") {
+                        Task {
+                            await model.updatePlanned { list in
+                                if let index = list.firstIndex(where: { $0.id == item.id }) { list[index].isDone.toggle() }
+                            }
+                        }
+                    }
+                    .tint(.green)
+                }
+            }
+            Button {
+                Task {
+                    await model.unlock()
+                    if model.isUnlocked {
+                        editingPlanned = PlannedSpend(title: "", amount: 0, day: status.today.adding(days: 7))
+                    }
+                }
+            } label: {
+                Label("Add a planned spend", systemImage: "plus.circle")
+            }
+        } header: {
+            Text("Planned one-offs")
+        } footer: {
+            Text("Known extras that aren't in PocketSmith's forecast: a rough amount and a rough date. Each is set aside from spending money until its day. Swipe right to mark one paid as soon as you've paid it, so it isn't counted twice.")
+        }
+    }
+
+    private func plannedNote(_ item: PlannedSpend, held: Double, snapshot: SpendSnapshot, today: Day) -> String {
+        if item.isDone { return "paid" }
+        if item.day >= snapshot.period.end { return "after next pay day, not set aside yet" }
+        if item.day < today { return "day passed, no longer set aside" }
+        return "set aside"
     }
 
     @ViewBuilder

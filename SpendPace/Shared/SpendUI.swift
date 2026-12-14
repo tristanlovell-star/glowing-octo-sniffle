@@ -38,7 +38,7 @@ struct SpendBar: View {
     var body: some View {
         GeometryReader { proxy in
             let spent = max(0, status.spentFraction)
-            let bills = max(0, status.billsFraction)
+            let bills = max(0, status.committedFraction)
             // If spending plus bills is over 100%, squeeze the bar so everything still fits.
             let scale = 1 / max(1, spent + bills)
             let width = proxy.size.width
@@ -68,7 +68,7 @@ struct SpendBar: View {
             }
         }
         .accessibilityElement()
-        .accessibilityLabel("Spent \(Percent.whole(status.spentFraction)), bills to come \(Percent.whole(status.billsFraction)), left \(status.availableText)")
+        .accessibilityLabel("Spent \(Percent.whole(status.spentFraction)), set aside \(Percent.whole(status.committedFraction)), left \(status.availableText)")
     }
 }
 

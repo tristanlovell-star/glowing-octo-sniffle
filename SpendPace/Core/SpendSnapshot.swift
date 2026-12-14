@@ -33,6 +33,15 @@ struct SpendSnapshot: Codable, Equatable {
         var isPending: Bool
     }
 
+    struct PlannedLine: Codable, Equatable, Identifiable {
+        var id: UUID
+        var title: String
+        var amount: Double
+        var day: Day
+        /// What is still held back for it: the amount, or 0 once ticked off or its day has passed.
+        var remaining: Double
+    }
+
     var period: PayPeriod
     /// The monthly spend target: this is "100%".
     var target: Double
@@ -42,19 +51,49 @@ struct SpendSnapshot: Codable, Equatable {
     var billsForecast: Double
     /// Forecast bills that haven't been paid yet.
     var billsRemaining: Double
+    /// Every planned one-off cost dated in this period, ticked off or not.
+    var plannedForecast: Double = 0
+    /// Planned one-off costs still to come.
+    var plannedRemaining: Double = 0
     var pendingTotal: Double
     var pendingCount: Int
     var bills: [BillLine]
+    /// Planned one-off costs dated in this period.
+    var planned: [PlannedLine] = []
     var categories: [CategoryLine]
     var recent: [TransactionLine]
     var fetchedAt: Date
     var currencyCode: String
 
-    /// What can still be spent without going over the target, after unpaid bills are set aside.
-    var available: Double { target - spent - billsRemaining }
-    /// What was free to spend on day one: the target less every forecast bill.
-    var discretionaryBudget: Double { target - billsForecast }
+    /// Bills and planned one-off costs still to come.
+    var committedRemaining: Double { billsRemaining + plannedRemaining }
+    /// What can still be spent without going over the target, after unpaid bills and planned costs are set aside.
+    var available: Double { target - spent - committedRemaining }
+    /// Everyday spending money for the period: the target less every forecast bill and planned cost.
+    var discretionaryBudget: Double { target - billsForecast - plannedForecast }
     var hasTarget: Bool { target > 0 }
+}
+
+extension SpendSnapshot {
+    // Decode leniently so a snapshot saved by an older build still loads.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        period = try c.decode(PayPeriod.self, forKey: .period)
+        target = try c.decode(Double.self, forKey: .target)
+        spent = try c.decode(Double.self, forKey: .spent)
+        billsForecast = try c.decode(Double.self, forKey: .billsForecast)
+        billsRemaining = try c.decode(Double.self, forKey: .billsRemaining)
+        plannedForecast = try c.decodeIfPresent(Double.self, forKey: .plannedForecast) ?? 0
+        plannedRemaining = try c.decodeIfPresent(Double.self, forKey: .plannedRemaining) ?? 0
+        pendingTotal = try c.decode(Double.self, forKey: .pendingTotal)
+        pendingCount = try c.decode(Int.self, forKey: .pendingCount)
+        bills = try c.decode([BillLine].self, forKey: .bills)
+        planned = try c.decodeIfPresent([PlannedLine].self, forKey: .planned) ?? []
+        categories = try c.decode([CategoryLine].self, forKey: .categories)
+        recent = try c.decode([TransactionLine].self, forKey: .recent)
+        fetchedAt = try c.decode(Date.self, forKey: .fetchedAt)
+        currencyCode = try c.decode(String.self, forKey: .currencyCode)
+    }
 }
 
 /// A snapshot read at a particular moment: the day-dependent numbers
@@ -85,6 +124,9 @@ struct SpendStatus {
     var availableFraction: Double { share(snapshot.available) }
     var spentFraction: Double { share(snapshot.spent) }
     var billsFraction: Double { share(snapshot.billsRemaining) }
+    var plannedFraction: Double { share(snapshot.plannedRemaining) }
+    /// Bills and planned costs still to come: the light grey part of the bar.
+    var committedFraction: Double { share(snapshot.committedRemaining) }
     var billsForecastFraction: Double { share(snapshot.billsForecast) }
     var discretionaryFraction: Double { share(snapshot.discretionaryBudget) }
     var pendingFraction: Double { share(snapshot.pendingTotal) }

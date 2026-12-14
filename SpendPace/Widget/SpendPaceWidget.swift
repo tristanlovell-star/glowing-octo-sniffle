@@ -127,7 +127,7 @@ private struct MediumView: View {
 
             VStack(alignment: .leading, spacing: 5) {
                 LegendRow(color: Color.primary.opacity(0.55), label: "Spent", value: Percent.whole(status.spentFraction))
-                LegendRow(color: Color.primary.opacity(0.25), label: "Bills to come", value: Percent.whole(status.billsFraction))
+                LegendRow(color: Color.primary.opacity(0.25), label: status.snapshot.plannedRemaining > 0 ? "Bills & planned" : "Bills to come", value: Percent.whole(status.committedFraction))
                 LegendRow(color: status.pace.color, label: "Left", value: status.availableText)
                 if status.snapshot.pendingCount > 0 {
                     Text("Includes \(status.snapshot.pendingCount) pending")

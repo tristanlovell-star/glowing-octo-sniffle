@@ -290,6 +290,50 @@ final class BudgetEngineTests: XCTestCase {
         XCTAssertEqual(snapshot(today: "2026-11-20", settings: s, transactions: [], events: []).target, 10_000, "falls back to the fixed target")
     }
 
+    // MARK: - Planned one-offs
+
+    func testPlannedSpendIsSetAsideUntilItsDay() {
+        var s = settings
+        let presents = PlannedSpend(title: "Christmas presents", amount: 1_000, day: Day(iso: "2026-12-05")!)
+        let dance = PlannedSpend(title: "Dance fees", amount: 400, day: Day(iso: "2027-01-28")!)   // a later pay month
+        s.plannedSpends = [presents, dance]
+        let events = [event("2026-11-20", -300, power)]
+
+        let before = snapshot(today: "2026-11-16", settings: s, transactions: [], events: events)
+        XCTAssertEqual(before.plannedForecast, 1_000, accuracy: 0.001)
+        XCTAssertEqual(before.plannedRemaining, 1_000, accuracy: 0.001)
+        XCTAssertEqual(before.available, 8_700, accuracy: 0.001)
+        XCTAssertEqual(before.discretionaryBudget, 8_700, accuracy: 0.001)
+        XCTAssertEqual(before.planned.map(\.title), ["Christmas presents"])
+
+        // Still held on the day itself; released the day after, when the real purchase is in "spent".
+        let onTheDay = snapshot(today: "2026-12-05", settings: s, transactions: [], events: events)
+        XCTAssertEqual(onTheDay.plannedRemaining, 1_000, accuracy: 0.001)
+        let after = snapshot(today: "2026-12-06", settings: s, transactions: [tx("2026-12-05", -950, "Toy shop", groceries)], events: events)
+        XCTAssertEqual(after.plannedRemaining, 0, accuracy: 0.001)
+        XCTAssertEqual(after.spent, 950, accuracy: 0.001)
+        XCTAssertEqual(after.discretionaryBudget, 8_700, accuracy: 0.001, "pace still treats it as planned")
+
+        // Ticked off early: no longer held, so an early payment isn't counted twice.
+        s.plannedSpends[0].isDone = true
+        let done = snapshot(today: "2026-11-20", settings: s, transactions: [tx("2026-11-19", -1_000, "Toy shop", groceries)], events: events)
+        XCTAssertEqual(done.plannedRemaining, 0, accuracy: 0.001)
+        XCTAssertEqual(done.available, 8_700, accuracy: 0.001)
+    }
+
+    func testSettingsAndSnapshotsFromOlderBuildsStillLoad() throws {
+        let settings = try JSONDecoder().decode(SpendSettings.self, from: Data(#"{"fixedTarget": 5000}"#.utf8))
+        XCTAssertEqual(settings.plannedSpends, [])
+        XCTAssertEqual(settings.fixedTarget, 5000)
+
+        let snap = snapshot(today: "2026-11-16", transactions: [], events: [])
+        var object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(snap)) as! [String: Any]
+        for key in ["plannedForecast", "plannedRemaining", "planned"] { object.removeValue(forKey: key) }
+        let old = try JSONDecoder().decode(SpendSnapshot.self, from: JSONSerialization.data(withJSONObject: object))
+        XCTAssertEqual(old.plannedRemaining, 0)
+        XCTAssertEqual(old.available, snap.available, accuracy: 0.001)
+    }
+
     // MARK: - Status
 
     func testPaceAndOverBudget() {

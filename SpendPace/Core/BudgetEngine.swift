@@ -163,6 +163,18 @@ enum BudgetEngine {
         }
         .sorted { ($0.remaining, $0.forecast, $0.title) > ($1.remaining, $1.forecast, $1.title) }
 
+        // Planned one-off costs dated in this period. Each is held back up to and
+        // including its day; after that the real transaction is in "spent" instead.
+        let plannedLines = settings.plannedSpends
+            .filter { $0.day >= period.start && $0.day < period.end && $0.amount > 0 }
+            .map { item in
+                SpendSnapshot.PlannedLine(
+                    id: item.id, title: item.title, amount: item.amount, day: item.day,
+                    remaining: item.isDone || item.day < today ? 0 : item.amount
+                )
+            }
+            .sorted { ($0.day, $0.title) < ($1.day, $1.title) }
+
         let target: Double
         if settings.useActualPay, let pay = period.payAmount, pay > 0 {
             target = pay
@@ -176,9 +188,12 @@ enum BudgetEngine {
             spent: spent,
             billsForecast: billLines.reduce(0) { $0 + $1.forecast },
             billsRemaining: billLines.reduce(0) { $0 + $1.remaining },
+            plannedForecast: plannedLines.reduce(0) { $0 + $1.amount },
+            plannedRemaining: plannedLines.reduce(0) { $0 + $1.remaining },
             pendingTotal: pendingTotal,
             pendingCount: pendingCount,
             bills: billLines,
+            planned: plannedLines,
             categories: categoryTotals.values.sorted { ($0.spent, $0.title) > ($1.spent, $1.title) },
             recent: Array(lines.sorted { ($0.day, $0.id) > ($1.day, $1.id) }.prefix(60)),
             fetchedAt: input.now,
