@@ -19,7 +19,8 @@ on:
       - "Spotter/INSTALL"
 
 concurrency:
-  group: spotter-install
+  # Shared by the TestFlight and Install builds: each revokes the other's signing certificate.
+  group: spotter-signing
   cancel-in-progress: false
 
 jobs:
@@ -189,6 +190,10 @@ jobs:
           APP=$(echo "$FLY_APP" | tr '[:upper:]' '[:lower:]')
           sed -i '' "s|static let address = \"\"|static let address = \"https://$APP.fly.dev\"|" Core/ServerConfig.swift
           grep -q "https://$APP.fly.dev" Core/ServerConfig.swift
+
+      # Each build has Xcode make a new Apple Development certificate; old ones block the next build.
+      - name: Revoke old development certificates
+        run: python3 ../.github/scripts/revoke-dev-certs.py
 
       - name: Archive
         run: |
