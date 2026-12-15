@@ -8,6 +8,8 @@ struct FamilyView: View {
     var asSheet = false
     @State private var cheering: FamilyMember?
     @State private var sent: String?
+    @State private var editingMe = false
+    @State private var editingGoal = false
 
     private let reactions = ["👏", "💪", "🔥", "⭐️", "🎉", "👋"]
 
@@ -30,13 +32,27 @@ struct FamilyView: View {
                 }
                 .padding(16)
             }
-            .background(Color(.systemGroupedBackground))
+            .background { if store.data.mode == .kid { KidBackground() } else { Color(.systemGroupedBackground).ignoresSafeArea() } }
             .navigationTitle("Family")
             .toolbar {
                 if asSheet {
                     ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
                 }
+                if store.data.familyLink != nil {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Menu {
+                            Button("Change my name or picture", systemImage: "person.crop.circle") { editingMe = true }
+                            if store.data.mode == .adult {
+                                Button("Set a family goal", systemImage: "flag.checkered") { editingGoal = true }
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
+                    }
+                }
             }
+            .sheet(isPresented: $editingMe) { EditFamilyProfileSheet().environmentObject(store) }
+            .sheet(isPresented: $editingGoal) { FamilyGoalSheet().environmentObject(store) }
             .refreshable { await store.syncFamily() }
             .task { await store.syncFamily() }
             .onAppear { store.newCheers = [] }
@@ -55,10 +71,17 @@ struct FamilyView: View {
         let quest = FamilyQuest.progress(family)
 
         Card {
-            Label("This week's family quest", systemImage: "map.fill")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-            Text(quest.title).font(.headline)
+            HStack {
+                Label(quest.isCustom ? "Our family goal" : "This week's family quest", systemImage: "map.fill")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if store.data.mode == .adult {
+                    Button(quest.isCustom ? "Change" : "Set our own") { editingGoal = true }
+                        .font(.caption.weight(.semibold))
+                }
+            }
+            Text(quest.isCustom ? "\(quest.emoji) \(quest.title)" : quest.title).font(.headline)
             ProgressView(value: quest.fraction).tint(.green)
             HStack {
                 Text(String(format: "%.0f of %.0f km", quest.km, quest.targetKm)).font(.subheadline.weight(.semibold).monospacedDigit())
@@ -74,7 +97,10 @@ struct FamilyView: View {
                     .frame(maxWidth: .infinity)
                 }
             }
-            if quest.fraction >= 1 {
+            if !quest.note.isEmpty {
+                Text(quest.note).font(.caption).foregroundStyle(.secondary)
+            }
+            if quest.fraction >= 1 || quest.completed {
                 Label("Made it! Everyone played a part.", systemImage: "flag.checkered").font(.footnote.weight(.semibold)).foregroundStyle(.green)
             }
         }
@@ -307,6 +333,194 @@ struct FamilyUsageSection: View {
             } catch {
                 errorText = error.localizedDescription
             }
+        }
+    }
+}
+
+/// Change how you appear on the family board.
+struct EditFamilyProfileSheet: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var avatar = "🙂"
+    @State private var saving = false
+
+    private let grownUps = ["🙂", "😎", "🧔", "👨", "👩", "🧑", "👴", "👵", "👨‍🦱", "👩‍🦰", "👱‍♀️", "👨‍🦲", "🦸", "🏃", "🚴", "🏋️", "🧘", "⭐️"]
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Name on the family board") {
+                    TextField("Name", text: $name).textContentType(.nickname)
+                }
+                Section("Picture") {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6), spacing: 8) {
+                        ForEach(store.data.mode == .kid ? KidLook.avatars : grownUps, id: \.self) { option in
+                            Button {
+                                avatar = option
+                            } label: {
+                                Text(option)
+                                    .font(.title)
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .background(avatar == option ? Color.orange.opacity(0.25) : Color(.tertiarySystemFill),
+                                                in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            .navigationTitle("You")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        saving = true
+                        Task {
+                            let trimmed = name.trimmingCharacters(in: .whitespaces)
+                            if store.data.mode == .kid { store.data.kid.avatar = avatar }
+                            await store.updateFamilyProfile(name: trimmed, avatar: avatar)
+                            dismiss()
+                        }
+                    }
+                    .disabled(saving || name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .onAppear {
+                name = store.data.familyLink?.name ?? ""
+                avatar = store.data.familyLink?.avatar ?? "🙂"
+            }
+        }
+    }
+}
+
+/// Set the family's own goal: a place to "walk" to together, however long it takes.
+struct FamilyGoalSheet: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var title = ""
+    @State private var km: Double?
+    @State private var emoji = "🏁"
+    @State private var fromMonday = false
+    @State private var working = false
+    @State private var errorText: String?
+
+    private let emojis = ["🏁", "👵", "👴", "🏖️", "🏔️", "🎢", "🏟️", "🌏", "🦘", "🐨", "🚀", "🎄"]
+    /// Rough road distances from Brisbane, as a starting point.
+    private let ideas: [(String, Double, String)] = [
+        ("Walk to Grandma's in Townsville", 1350, "👵"), ("Walk to the Gold Coast", 80, "🏖️"),
+        ("Walk to Sydney", 915, "🌏"), ("Walk to Cairns", 1700, "🐨"), ("Walk to Melbourne", 1770, "🏟️"), ("Walk to Uluru", 3000, "🦘"),
+    ]
+
+    private var estimate: String? {
+        guard let km, km > 0 else { return nil }
+        let people = max(store.family?.members.count ?? 4, 1)
+        let perWeek = Double(people) * 8_500 * 7 * 0.0007
+        let weeks = km / perWeek
+        return weeks < 1.5
+            ? String(format: "About %.0f days if everyone averages 8,500 steps a day.", (weeks * 7).rounded(.up))
+            : String(format: "About %.0f weeks if everyone averages 8,500 steps a day.", weeks.rounded(.up))
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("e.g. Walk to Grandma's in Townsville", text: $title)
+                    LabeledContent("Distance (km)") {
+                        TextField("km", value: $km, format: .number).keyboardType(.numberPad).multilineTextAlignment(.trailing)
+                    }
+                    if let estimate { Text(estimate).font(.footnote).foregroundStyle(.secondary) }
+                } header: {
+                    Text("Our goal")
+                } footer: {
+                    Text("Everyone's steps are added together and turned into kilometres. Look the distance up in Maps, or make it up.")
+                }
+                Section("Picture") {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(emojis, id: \.self) { option in
+                                Button {
+                                    emoji = option
+                                } label: {
+                                    Text(option).font(.title2).frame(width: 44, height: 44)
+                                        .background(emoji == option ? Color.orange.opacity(0.25) : Color(.tertiarySystemFill), in: Circle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+                Section("Ideas (from Brisbane, roughly)") {
+                    ForEach(ideas.indices, id: \.self) { index in
+                        let idea = ideas[index]
+                        Button {
+                            title = idea.0
+                            km = idea.1
+                            emoji = idea.2
+                        } label: {
+                            HStack {
+                                Text("\(idea.2) \(idea.0)").foregroundStyle(Color.primary)
+                                Spacer()
+                                Text("\(Int(idea.1)) km").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                Section {
+                    Toggle("Count steps from Monday", isOn: $fromMonday)
+                } footer: {
+                    Text("Off: the goal starts from today. On: this week's steps so far count too.")
+                }
+                if let errorText {
+                    Section { Label(errorText, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.red) }
+                }
+                if store.family?.quest != nil {
+                    Section {
+                        Button("Go back to the weekly walk", role: .destructive) {
+                            Task {
+                                try? await FamilyClient().clearGoal()
+                                await store.syncFamily()
+                                dismiss()
+                            }
+                        }
+                    }
+                }
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .navigationTitle("Family goal")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                KeyboardDoneButton()
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Start") { Task { await start() } }
+                        .disabled(working || title.trimmingCharacters(in: .whitespaces).isEmpty || (km ?? 0) < 1)
+                }
+            }
+            .onAppear {
+                if let goal = store.family?.quest {
+                    title = goal.title
+                    km = goal.km
+                    emoji = goal.emoji
+                }
+            }
+        }
+    }
+
+    private func start() async {
+        working = true
+        errorText = nil
+        defer { working = false }
+        let startDate = fromMonday ? KidGame.weekStart(Date()) : Date()
+        do {
+            try await FamilyClient().setGoal(title: title.trimmingCharacters(in: .whitespaces), km: km ?? 0, emoji: emoji,
+                                             startDay: FamilyClient.dayKey(startDate))
+            await store.syncFamily()
+            dismiss()
+        } catch {
+            errorText = error.localizedDescription
         }
     }
 }

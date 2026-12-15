@@ -30,7 +30,7 @@ your first walk-through).
 | **Body composition** | Reads weight and body fat from your scales via Apple Health. Protein is set from lean mass, fat loss is paced to your body-fat level, and the calorie target corrects itself from your food log and scale trend. Set a body-fat or weight goal to see how long it should take. |
 | **What to eat next** | Through the day Spotter suggests meals you've logged before, sized to the calories and protein you have left, with one-tap logging. The AI coach can offer more ideas built on your usual meals. |
 | **Kids mode** | A phone can be set up for a child: daily quests fed by steps, active minutes and sleep, a plate check that shows food groups and portion (never calories), points, streaks, badges and pocket money. |
-| **Family** | Everyone's progress today against their own goal, cheers, and a weekly quest that adds up the whole family's steps. Only activity is shared. |
+| **Family** | Everyone's progress today against their own goal, cheers (with push notifications), and a shared goal you name yourselves, such as walking to Grandma's, that adds up the whole family's steps. Only activity is shared. |
 | **Travel mode** | Photograph a hotel gym and get a temporary program that mirrors your usual one with what's available. Your home program resumes where you left off. |
 
 ## The AI coach (optional)

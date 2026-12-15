@@ -40,6 +40,11 @@ struct KidRootView: View {
 struct KidTodayView: View {
     @EnvironmentObject private var store: AppStore
     @State private var showParents = false
+    @State private var customising = false
+    @State private var celebration: Celebration?
+    /// What had been finished the last time we looked, so only new wins are celebrated.
+    @State private var seenDone: Set<String>?
+    @State private var seenLevel: Int?
 
     var body: some View {
         let day = store.kidToday
@@ -65,9 +70,17 @@ struct KidTodayView: View {
                 }
                 .padding(16)
             }
-            .background(Color(.systemGroupedBackground))
+            .background { KidBackground() }
             .navigationTitle(store.data.kid.name.isEmpty ? "Today" : "Hi \(store.data.kid.name)!")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        customising = true
+                    } label: {
+                        Image(systemName: "paintbrush.fill")
+                    }
+                    .accessibilityLabel("Make it yours")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         showParents = true
@@ -80,7 +93,48 @@ struct KidTodayView: View {
             .sheet(isPresented: $showParents) {
                 ParentArea().environmentObject(store)
             }
+            .sheet(isPresented: $customising) {
+                KidCustomiseSheet().environmentObject(store)
+            }
+            .onAppear {
+                if seenDone == nil { seenDone = Set(quests.filter(\.done).map(\.id)) }
+                if seenLevel == nil { seenLevel = KidGame.level(total: KidGame.totalPoints(data: store.data)).level }
+                if store.demoScreen == "kidparty" {
+                    celebration = Celebration(emoji: "⭐️", title: "All-rounder bonus!", points: 2, big: true)
+                }
+            }
+            .onChange(of: quests.filter(\.done).map(\.id)) { _, done in
+                celebrate(done: Set(done), quests: quests, total: today)
+            }
+            .overlay {
+                if let celebration {
+                    CelebrationOverlay(celebration: celebration) { id in
+                        if self.celebration?.id == id { withAnimation { self.celebration = nil } }
+                    }
+                        .id(celebration.id)
+                        .transition(.opacity)
+                }
+            }
             .refreshable { await store.refreshKidDay() }
+        }
+    }
+
+    /// Works out what's newly finished and picks the best thing to celebrate.
+    private func celebrate(done: Set<String>, quests: [KidGame.Quest], total: Int) {
+        let before = seenDone ?? done
+        seenDone = done
+        let fresh = quests.filter { done.contains($0.id) && !before.contains($0.id) }
+        let level = KidGame.level(total: KidGame.totalPoints(data: store.data)).level
+        let levelledUp = seenLevel.map { level > $0 } ?? false
+        seenLevel = level
+        guard !fresh.isEmpty || levelledUp else { return }
+        if total >= KidGame.maxPerDay {
+            celebration = Celebration(emoji: "🏆", title: "Perfect day! Every quest done.", points: total, big: true)
+        } else if levelledUp {
+            celebration = Celebration(emoji: "🚀", title: "Level \(level)! You levelled up.", points: fresh.map(\.points).reduce(0, +), big: true)
+        } else if let best = fresh.max(by: { ($0.kind == .bonus ? 10 : $0.points) < ($1.kind == .bonus ? 10 : $1.points) }) {
+            celebration = Celebration(emoji: best.emoji, title: "\(best.title) done!", points: best.points,
+                                      big: best.points >= 3 || best.kind == .bonus)
         }
     }
 
@@ -96,6 +150,7 @@ struct KidTodayView: View {
                     Text(store.data.kid.avatar).font(.system(size: 44))
                 }
                 .frame(width: 96, height: 96)
+                .onTapGesture { customising = true }
                 VStack(alignment: .leading, spacing: 4) {
                     Text("\(points) points today").font(.title2.bold())
                     Text("Level \(level.level)").font(.subheadline.weight(.semibold)).foregroundStyle(.purple)
@@ -228,7 +283,7 @@ struct KidPlateView: View {
                 }
                 .padding(16)
             }
-            .background(Color(.systemGroupedBackground))
+            .background { KidBackground() }
             .navigationTitle("My plate")
             .sheet(isPresented: $checking) {
                 PlateCheckSheet().environmentObject(store)
@@ -553,7 +608,7 @@ struct KidRewardsView: View {
                 }
                 .padding(16)
             }
-            .background(Color(.systemGroupedBackground))
+            .background { KidBackground() }
             .navigationTitle("Rewards")
         }
     }
@@ -768,7 +823,7 @@ struct KidSetupView: View {
     @State private var kid = KidProfile()
     @State private var healthConnected = false
 
-    private let avatars = ["🦊", "🐯", "🦁", "🐼", "🐨", "🦄", "🐙", "🦖", "🚀", "⚽️", "🎮", "🌟"]
+    private let avatars = Array(KidLook.avatars.prefix(18))
 
     var body: some View {
         NavigationStack {

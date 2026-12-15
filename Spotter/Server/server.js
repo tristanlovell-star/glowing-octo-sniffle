@@ -14,6 +14,7 @@
 //   DATA_DIR     where family data is kept (a fly.io volume in production; defaults to ./data)
 //   CLAUDE_KEY   the Claude API key used for relayed AI requests
 //   AI_LIMIT_ADULT, AI_LIMIT_KID  monthly allowance per person in US dollars (defaults 20 and 5)
+//   APNS_KEY_ID, APNS_KEY_B64, APNS_TEAM_ID, APNS_TOPIC  for push notifications (optional)
 
 const http = require("node:http");
 const fs = require("node:fs");
@@ -250,7 +251,7 @@ const ANTHROPIC_URL = process.env.ANTHROPIC_URL || "https://api.anthropic.com/v1
 const AI_LIMIT = { adult: Number(process.env.AI_LIMIT_ADULT || 20), kid: Number(process.env.AI_LIMIT_KID || 5) };
 const ALLOWED_MODELS = new Set(["claude-opus-5-5"]);
 
-let db = { members: [], days: {}, cheers: [], usage: [] };
+let db = { members: [], days: {}, cheers: [], usage: [], quest: null };
 try {
   db = { ...db, ...JSON.parse(fs.readFileSync(STORE, "utf8")) };
 } catch {
@@ -322,6 +323,96 @@ function number(value, min, max) {
   return Number.isFinite(n) ? Math.min(Math.max(Math.round(n), min), max) : 0;
 }
 
+/** Average walking stride across a family of adults and kids, in km per step. */
+const KM_PER_STEP = 0.0007;
+
+/** The family's own goal, with everyone's steps since it started added up. Null when none is set. */
+function questProgress() {
+  const quest = db.quest;
+  if (!quest) return null;
+  const byMember = {};
+  let steps = 0;
+  for (const m of db.members) {
+    const mine = Object.entries(db.days[m.id] || {}).filter(([day]) => day >= quest.startDay).reduce((sum, [, d]) => sum + (d.steps || 0), 0);
+    byMember[m.id] = mine;
+    steps += mine;
+  }
+  const kmDone = Math.min(steps * KM_PER_STEP, quest.km);
+  if (!quest.completedAt && kmDone >= quest.km) {
+    quest.completedAt = Date.now();
+    save();
+    for (const m of db.members) push(m, `${quest.emoji} You made it!`, `The family finished "${quest.title}". ${quest.km} km together.`);
+  }
+  return { ...quest, steps, kmDone: Math.round(kmDone * 10) / 10, byMember };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Push notifications (Apple Push Notification service)
+//
+// Needs an APNs key from the Apple developer account: APNS_KEY_ID, APNS_KEY_B64 (the .p8 file,
+// base64-encoded), APNS_TEAM_ID and APNS_TOPIC (the app's bundle ID). Without them, nothing is sent.
+// ---------------------------------------------------------------------------------------------
+
+const http2 = require("node:http2");
+const APNS = {
+  keyId: (process.env.APNS_KEY_ID || "").trim(),
+  key: process.env.APNS_KEY_B64 ? Buffer.from(process.env.APNS_KEY_B64, "base64").toString("utf8") : "",
+  team: (process.env.APNS_TEAM_ID || "").trim(),
+  topic: (process.env.APNS_TOPIC || "").trim(),
+  host: process.env.APNS_HOST || "https://api.push.apple.com",
+};
+let apnsToken = { value: "", made: 0 };
+
+function b64url(input) {
+  return Buffer.from(input).toString("base64url");
+}
+
+/** Apple asks for a signed token that's reused for up to an hour. */
+function apnsAuth() {
+  if (apnsToken.value && Date.now() - apnsToken.made < 40 * 60 * 1000) return apnsToken.value;
+  const signing = b64url(JSON.stringify({ alg: "ES256", kid: APNS.keyId })) + "." + b64url(JSON.stringify({ iss: APNS.team, iat: Math.floor(Date.now() / 1000) }));
+  const signature = crypto.sign("sha256", Buffer.from(signing), { key: APNS.key, dsaEncoding: "ieee-p1363" });
+  apnsToken = { value: signing + "." + signature.toString("base64url"), made: Date.now() };
+  return apnsToken.value;
+}
+
+/** Sends one notification. Never throws: a failed push must not break the request that caused it. */
+function push(member, title, body) {
+  if (!member || !member.pushToken || !APNS.keyId || !APNS.key || !APNS.team || !APNS.topic) return;
+  try {
+    const client = http2.connect(APNS.host);
+    client.on("error", () => {});
+    const request = client.request({
+      ":method": "POST",
+      ":path": `/3/device/${member.pushToken}`,
+      authorization: `bearer ${apnsAuth()}`,
+      "apns-topic": APNS.topic,
+      "apns-push-type": "alert",
+      "apns-priority": "10",
+      "content-type": "application/json",
+    });
+    let status = 0;
+    let reply = "";
+    request.on("response", (headers) => { status = Number(headers[":status"]); });
+    request.on("data", (chunk) => { reply += chunk; });
+    request.on("end", () => {
+      // Apple says the phone no longer accepts this address (app removed, or a new one issued).
+      if (status === 410 || /BadDeviceToken|Unregistered/.test(reply)) {
+        delete member.pushToken;
+        save();
+      } else if (status !== 200) {
+        console.error("Push not accepted:", status, reply.slice(0, 200));
+      }
+      client.close();
+    });
+    request.on("error", () => client.close());
+    request.setTimeout(10000, () => { request.close(); client.close(); });
+    request.end(JSON.stringify({ aps: { alert: { title, body }, sound: "default" } }));
+  } catch (error) {
+    console.error("Push failed:", error.message);
+  }
+}
+
 async function handleApi(req, res, url, ip) {
   const route = `${req.method} ${url.pathname}`;
 
@@ -353,6 +444,8 @@ async function handleApi(req, res, url, ip) {
     const body = JSON.parse(await readBody(req, 8192) || "{}");
     if (clean(body.name, 30)) me.name = clean(body.name, 30);
     if (clean(body.avatar, 8)) me.avatar = clean(body.avatar, 8);
+    // The phone's address for push notifications, as Apple issued it.
+    if (typeof body.pushToken === "string" && /^[0-9a-f]{32,200}$/i.test(body.pushToken)) me.pushToken = body.pushToken.toLowerCase();
     save();
     return json(res, 200, { member: publicMember(me) });
   }
@@ -378,8 +471,8 @@ async function handleApi(req, res, url, ip) {
       headline: clean(body.headline, 80),
       updatedAt: Date.now(),
     };
-    // Keep five weeks per person.
-    const keep = Object.keys(mine).sort().slice(-35);
+    // Keep about a year per person, so long family goals can be added up.
+    const keep = Object.keys(mine).sort().slice(-400);
     for (const day of Object.keys(mine)) if (!keep.includes(day)) delete mine[day];
     save();
     return json(res, 200, { ok: true });
@@ -392,7 +485,29 @@ async function handleApi(req, res, url, ip) {
       days[m.id] = Object.fromEntries(Object.entries(db.days[m.id] || {}).filter(([day]) => day >= since));
     }
     save();
-    return json(res, 200, { me: me.id, members: db.members.map(publicMember), days, cheers: db.cheers.slice(-60) });
+    return json(res, 200, { me: me.id, members: db.members.map(publicMember), days, cheers: db.cheers.slice(-60), quest: questProgress() });
+  }
+
+  if (route === "PUT /api/quest") {
+    if (me.role !== "adult") return fail(res, 403, "A grown-up sets the family goal.");
+    const body = JSON.parse(await readBody(req, 8192) || "{}");
+    const title = clean(body.title, 60);
+    const km = Number(body.km);
+    if (!title || !Number.isFinite(km) || km < 1 || km > 40000) return fail(res, 400, "A goal needs a name and a distance in km.");
+    db.quest = {
+      id: crypto.randomUUID(), title, km: Math.round(km), emoji: clean(body.emoji, 8) || "🏁",
+      startDay: validDay(body.startDay) ? body.startDay : new Date().toISOString().slice(0, 10),
+      createdBy: me.id, completedAt: null,
+    };
+    save();
+    return json(res, 200, { quest: questProgress() });
+  }
+
+  if (route === "DELETE /api/quest") {
+    if (me.role !== "adult") return fail(res, 403, "A grown-up sets the family goal.");
+    db.quest = null;
+    save();
+    return json(res, 200, { ok: true });
   }
 
   if (route === "POST /api/cheers") {
@@ -407,6 +522,7 @@ async function handleApi(req, res, url, ip) {
     db.cheers.push(cheer);
     db.cheers = db.cheers.slice(-300);
     save();
+    push(to, `${me.name} sent you ${cheer.emoji}`, cheer.text || "Open Spotter to see how the family's going.");
     return json(res, 200, { cheer });
   }
 

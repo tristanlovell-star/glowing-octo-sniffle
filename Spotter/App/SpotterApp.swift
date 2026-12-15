@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct SpotterApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var store = AppStore()
     @Environment(\.scenePhase) private var scenePhase
 
@@ -27,6 +28,7 @@ struct SpotterApp: App {
                 await store.refreshHealth()
                 await store.refreshKidDay()
                 await store.syncFamily()
+                await store.enablePush()
             }
         }
         .onChange(of: scenePhase) { _, phase in

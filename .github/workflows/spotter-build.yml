@@ -72,7 +72,7 @@ jobs:
           xcrun simctl install "$DEVICE" "$APP"
           xcrun simctl status_bar "$DEVICE" override --time "9:41" --batteryState charged --batteryLevel 100 || true
           mkdir -p screenshots
-          for screen in onboarding today program food progress coach equipment workout busy detail travel kid kidplate kidrewards family kidfamily; do
+          for screen in onboarding today program food progress coach equipment workout busy detail travel kid kidplate kidrewards family kidfamily kidparty; do
             xcrun simctl launch "$DEVICE" "$BUNDLE" -demo -demoScreen "$screen"
             sleep 6
             xcrun simctl io "$DEVICE" screenshot "screenshots/$screen.png"

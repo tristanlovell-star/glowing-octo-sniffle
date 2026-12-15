@@ -118,7 +118,8 @@ final class AppStore: ObservableObject {
         }
         if let screen, screen.hasPrefix("kid"), screen != "kidfamily" {
             data = DemoData.makeKid()
-            let kidTabs = ["kid": 0, "kidplate": 1, "kidrewards": 2]
+            let kidTabs = ["kid": 0, "kidplate": 1, "kidrewards": 2, "kidparty": 0]
+            if screen == "kidparty" { data.kid.theme = KidTheme.ocean.rawValue }
             selectedTab = kidTabs[screen] ?? 0
         }
         if screen == "travel" {

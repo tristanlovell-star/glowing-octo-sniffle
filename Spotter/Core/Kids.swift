@@ -13,6 +13,17 @@ struct KidProfile: Codable, Hashable {
     var activeMinutesGoal = 60
     var sleepHoursGoal = 9.5
     var waterGoal = 5
+    /// The look the kid picked for their screens. Optional so data saved before this existed still loads.
+    var theme: String?
+    /// A photo of their own to use as the background instead of a theme.
+    var backgroundPhoto: String?
+}
+
+/// Background looks a kid can choose from.
+enum KidTheme: String, CaseIterable, Identifiable {
+    case plain, sky, sunset, forest, ocean, candy, space
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
 }
 
 /// One day of a kid's habits. Activity numbers are copied in from Apple Health.

@@ -2,7 +2,8 @@
 # Runs when anything in Spotter/Server changes, or from Actions → Spotter Server → Run workflow
 # once this file is on the default branch.
 #
-# Repository secrets: FLY_API_TOKEN, SPOTTER_FAMILY_CODE, and optionally SPOTTER_CLAUDE_KEY.
+# Repository secrets: FLY_API_TOKEN, SPOTTER_FAMILY_CODE, and optionally SPOTTER_CLAUDE_KEY,
+# APNS_KEY_ID and APNS_KEY_P8 (an Apple push notification key, for cheers arriving as notifications).
 # Optional variables: FLY_APP_NAME, SPOTTER_AI_MONTHLY_LIMIT (adults), SPOTTER_AI_KID_LIMIT.
 name: Spotter Server
 
@@ -25,6 +26,10 @@ jobs:
       FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
       SPOTTER_FAMILY_CODE: ${{ secrets.SPOTTER_FAMILY_CODE }}
       SPOTTER_CLAUDE_KEY: ${{ secrets.SPOTTER_CLAUDE_KEY }}
+      APNS_KEY_ID: ${{ secrets.APNS_KEY_ID }}
+      APNS_KEY_P8: ${{ secrets.APNS_KEY_P8 }}
+      APNS_TEAM_ID: ${{ vars.TEAM_ID }}
+      APNS_TOPIC: ${{ vars.SPOTTER_BUNDLE_ID }}
       AI_LIMIT_ADULT: ${{ vars.SPOTTER_AI_MONTHLY_LIMIT }}
       AI_LIMIT_KID: ${{ vars.SPOTTER_AI_KID_LIMIT }}
       FLY_APP: ${{ vars.FLY_APP_NAME || format('spotter-family-{0}', github.repository_owner) }}
@@ -66,6 +71,15 @@ jobs:
           fi
           [ -n "$AI_LIMIT_ADULT" ] && flyctl secrets set "AI_LIMIT_ADULT=$AI_LIMIT_ADULT" --app "$APP" --stage > /dev/null
           [ -n "$AI_LIMIT_KID" ] && flyctl secrets set "AI_LIMIT_KID=$AI_LIMIT_KID" --app "$APP" --stage > /dev/null
+
+          # Push notifications, if an Apple push key has been added.
+          if [ -n "$APNS_KEY_ID" ] && [ -n "$APNS_KEY_P8" ]; then
+            flyctl secrets set "APNS_KEY_ID=$APNS_KEY_ID" "APNS_KEY_B64=$(printf '%s\n' "$APNS_KEY_P8" | base64 -w0)" \
+              "APNS_TEAM_ID=$APNS_TEAM_ID" "APNS_TOPIC=$APNS_TOPIC" --app "$APP" --stage > /dev/null
+            echo "Push notifications: configured"
+          else
+            echo "::notice::No APNS_KEY_ID / APNS_KEY_P8 secrets: cheers won't send push notifications yet."
+          fi
 
           # Family data and the uploaded app live on a small disk that survives deploys.
           if ! flyctl volumes list --app "$APP" | grep -q spotter_data; then

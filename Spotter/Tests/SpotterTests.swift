@@ -416,7 +416,9 @@ final class SpotterTests: XCTestCase {
     func testFamilyQuestAddsEveryonesStepsThisWeek() throws {
         let family = DemoData.family(me: "dad")
         let quest = FamilyQuest.progress(family)
-        XCTAssertEqual(quest.targetSteps, 4 * 8_500 * 7)
+        var weeklyOnly = family
+        weeklyOnly.quest = nil
+        XCTAssertEqual(FamilyQuest.progress(weeklyOnly).targetSteps, 4 * 8_500 * 7)
         XCTAssertGreaterThan(quest.steps, 0)
         XCTAssertEqual(quest.steps, quest.contributions.map { $0.steps }.reduce(0, +))
         XCTAssertLessThanOrEqual(quest.km, quest.targetKm)
@@ -425,6 +427,20 @@ final class SpotterTests: XCTestCase {
         let decoded = try JSONDecoder().decode(FamilySnapshot.self, from: Data(raw.utf8))
         XCTAssertEqual(decoded.days["a"]?["2026-12-13"]?.steps, 4000)
         XCTAssertTrue(decoded.members[0].isKid)
+        // A goal the family set replaces the weekly walk and shows how long is left.
+        let goal = try XCTUnwrap(family.quest)
+        XCTAssertTrue(quest.isCustom)
+        XCTAssertEqual(quest.title, goal.title)
+        XCTAssertEqual(quest.km, 519.4)
+        XCTAssertEqual(quest.targetKm, 1350)
+        XCTAssertTrue(quest.note.contains("weeks to go"), quest.note)
+        print("SPOTTER| goal: \(quest.title) \(quest.km)/\(quest.targetKm) km — \(quest.note)")
+        var weekly = family
+        weekly.quest = nil
+        XCTAssertFalse(FamilyQuest.progress(weekly).isCustom)
+        // Kids' saved profiles from before themes existed still load.
+        let oldKid = try JSONDecoder().decode(KidProfile.self, from: Data(#"{"name":"A","age":8,"avatar":"🦊","parentPIN":"1234","stepsGoal":10000,"activeMinutesGoal":60,"sleepHoursGoal":9.5,"waterGoal":5}"#.utf8))
+        XCTAssertNil(oldKid.theme)
         // A kid's day is scored out of the day's maximum points.
         XCTAssertNil(ServerConfig.url, "the repository copy has no server address")
     }

@@ -32,7 +32,10 @@ enum DemoData {
                 FamilyCheer(id: "1", from: "kid2", to: "dad", emoji: "💪", text: "", at: now - 3_600_000),
                 FamilyCheer(id: "2", from: "dad", to: "kid1", emoji: "⭐️", text: "Great plate checking today!", at: now - 1_800_000),
                 FamilyCheer(id: "3", from: "mum", to: "kid2", emoji: "🔥", text: "", at: now - 600_000),
-            ])
+            ],
+            quest: FamilyGoal(id: "q", title: "Walk to Grandma's in Townsville", km: 1350, emoji: "👵",
+                              startDay: FamilyClient.dayKey(Date().addingTimeInterval(-16 * 86400)), steps: 742_000, kmDone: 519.4,
+                              completedAt: nil, byMember: ["dad": 201_000, "mum": 172_000, "kid1": 168_000, "kid2": 201_000]))
     }
 
     /// A kid a couple of weeks into using the app.

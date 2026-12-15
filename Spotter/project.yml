@@ -54,6 +54,7 @@ targets:
       path: App/Spotter.entitlements
       properties:
         com.apple.developer.healthkit: true
+        aps-environment: development
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(BASE_BUNDLE_ID)
