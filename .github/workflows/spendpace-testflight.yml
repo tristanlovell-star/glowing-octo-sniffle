@@ -8,6 +8,11 @@ name: Spend Pace TestFlight
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        # GitHub sometimes has no Apple-silicon Macs free; an Intel one can be used instead.
+        description: "Mac runner to use (e.g. macos-latest, macos-26, macos-15-intel)"
+        default: macos-latest
 
 concurrency:
   group: spendpace-testflight
@@ -16,7 +21,7 @@ concurrency:
 jobs:
   upload:
     # macos-latest has Xcode 26.x, which App Store Connect requires.
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     timeout-minutes: 45
     env:
       BUNDLE_ID: ${{ vars.SPENDPACE_BUNDLE_ID }}

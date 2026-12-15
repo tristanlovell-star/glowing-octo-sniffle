@@ -8,6 +8,11 @@ on:
       - "SpendPace/**"
       - ".github/workflows/spendpace-build.yml"
   workflow_dispatch:
+    inputs:
+      runner:
+        # GitHub sometimes has no Apple-silicon Macs free; an Intel one can be used instead.
+        description: "Mac runner to use (e.g. macos-latest, macos-26, macos-15-intel)"
+        default: macos-latest
 
 concurrency:
   group: spendpace-build-${{ github.ref }}
@@ -28,7 +33,7 @@ jobs:
         run: swift test
 
   build:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     timeout-minutes: 30
     defaults:
       run:
