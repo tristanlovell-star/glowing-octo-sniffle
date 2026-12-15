@@ -24,7 +24,9 @@ concurrency:
 
 jobs:
   publish:
-    runs-on: macos-latest
+    # Intel Macs: GitHub's Apple silicon machines have been too scarce to get a build through.
+    # Go back to macos-latest if this one stops offering Xcode 26.
+    runs-on: macos-15-intel
     timeout-minutes: 45
     env:
       BUNDLE_ID: ${{ vars.SPOTTER_BUNDLE_ID }}
@@ -65,7 +67,7 @@ jobs:
           ../.github/scripts/select-xcode.sh
           major=$(xcodebuild -version | awk 'NR==1{split($2,v,"."); print v[1]}')
           if [ "$major" -lt 26 ]; then
-            echo "::error::This runner only has Xcode $major. App Store Connect needs Xcode 26 or later; switch runs-on back to macos-latest."
+            echo "::error::This runner only has Xcode $major. App Store Connect needs Xcode 26 or later; switch runs-on to macos-latest."
             exit 1
           fi
 
