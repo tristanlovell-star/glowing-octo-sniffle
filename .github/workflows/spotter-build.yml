@@ -126,7 +126,8 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add Spotter/Docs
           git commit -m "Spotter: refresh screenshots" || exit 0
-          git push origin "HEAD:$BRANCH"
+          # The branch may have moved on while this ran; that's not a reason to fail the build.
+          git push origin "HEAD:$BRANCH" || echo "::warning::Screenshots not saved: the branch has newer commits."
 
       - name: Upload build log
         if: failure()

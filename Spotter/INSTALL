@@ -1,4 +1,4 @@
 Changing this file in a push builds Spotter for direct install and publishes it on the family server
 (see .github/workflows/spotter-install.yml). Bump the number to publish a new build.
 
-4
+5
