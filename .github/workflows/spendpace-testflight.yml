@@ -161,6 +161,15 @@ jobs:
             echo "===== $f"; tail -80 "$f"
           done
 
+      # Each run signs on a fresh machine, so Xcode makes a new certificate
+      # every time. Revoke the ones this run made so they don't pile up until
+      # Apple refuses to create more.
+      - name: Revoke this run's signing certificates
+        if: always()
+        continue-on-error: true
+        working-directory: .
+        run: ruby .github/scripts/revoke-run-certificates.rb
+
       - name: Remove API key
         if: always()
         run: rm -rf "$RUNNER_TEMP"/AuthKey_*.p8 "$HOME/.appstoreconnect/private_keys"
