@@ -321,14 +321,52 @@ final class BudgetEngineTests: XCTestCase {
         XCTAssertEqual(done.available, 8_700, accuracy: 0.001)
     }
 
+    func testPlannedSpendsComeFromPocketSmithEvents() {
+        let plannedCategory = PSCategory(id: 9, title: "Planned one-offs", isTransfer: false, isBill: false, refundBehaviour: "credits_are_refunds")
+        func plannedEvent(_ id: String, _ date: String, _ amount: Double, _ note: String?) -> PSEvent {
+            PSEvent(id: id, date: date, amount: amount, note: note, category: plannedCategory, scenario: PSScenario(id: 1, accountId: 100))
+        }
+        let events = [
+            event("2026-11-20", -300, power),
+            plannedEvent("77-1", "2026-12-05", -1_000, "Christmas presents"),
+            plannedEvent("78-1", "2026-11-25", -200, "[paid] School camp"),
+            plannedEvent("79-1", "2027-01-28", -400, nil),                      // a later pay month
+        ]
+        // One more that an older build left on this phone and hasn't uploaded yet.
+        var s = settings
+        s.plannedSpends = [PlannedSpend(id: "local", title: "Car service", amount: 150, day: Day(iso: "2026-12-01")!)]
+
+        let snap = snapshot(today: "2026-11-16", settings: s, transactions: [], events: events)
+        XCTAssertEqual(snap.billsForecast, 300, accuracy: 0.001, "planned events are not bills")
+        XCTAssertEqual(snap.planned.map(\.title), ["School camp", "Car service", "Christmas presents"])
+        XCTAssertEqual(snap.plannedForecast, 1_350, accuracy: 0.001)
+        XCTAssertEqual(snap.plannedRemaining, 1_150, accuracy: 0.001, "the paid one is no longer held")
+        XCTAssertEqual(snap.available, 8_550, accuracy: 0.001)
+
+        // The app lists everything from this pay month on, with the PocketSmith event ID to edit by.
+        XCTAssertEqual(snap.plannedItems.map(\.id), ["78-1", "local", "77-1", "79-1"])
+        XCTAssertEqual(snap.plannedItems.last?.title, "Planned spend")
+        XCTAssertEqual(snap.plannedItems.last?.amount ?? 0, 400, accuracy: 0.001)
+        XCTAssertEqual(snap.plannedItems.first?.isDone, true)
+
+        // What gets written back to PocketSmith.
+        XCTAssertEqual(PlannedSpend(title: "Dance fees", amount: 400, day: Day(iso: "2027-01-28")!, isDone: true).note, "[paid] Dance fees")
+        XCTAssertNil(PlannedSpend(event: event("2026-11-20", -300, power)))
+    }
+
     func testSettingsAndSnapshotsFromOlderBuildsStillLoad() throws {
         let settings = try JSONDecoder().decode(SpendSettings.self, from: Data(#"{"fixedTarget": 5000}"#.utf8))
         XCTAssertEqual(settings.plannedSpends, [])
+
+        // Planned spends saved on the phone by the previous build (IDs were UUIDs).
+        let legacy = #"{"plannedSpends": [{"id": "6F9619FF-8B86-D011-B42D-00C04FC964FF", "title": "Dance", "amount": 400, "day": DAY, "isDone": false}]}"#
+            .replacingOccurrences(of: "DAY", with: String(decoding: try JSONEncoder().encode(Day(iso: "2027-01-28")!), as: UTF8.self))
+        XCTAssertEqual(try JSONDecoder().decode(SpendSettings.self, from: Data(legacy.utf8)).plannedSpends.first?.title, "Dance")
         XCTAssertEqual(settings.fixedTarget, 5000)
 
         let snap = snapshot(today: "2026-11-16", transactions: [], events: [])
         var object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(snap)) as! [String: Any]
-        for key in ["plannedForecast", "plannedRemaining", "planned"] { object.removeValue(forKey: key) }
+        for key in ["plannedForecast", "plannedRemaining", "planned", "plannedItems"] { object.removeValue(forKey: key) }
         let old = try JSONDecoder().decode(SpendSnapshot.self, from: JSONSerialization.data(withJSONObject: object))
         XCTAssertEqual(old.plannedRemaining, 0)
         XCTAssertEqual(old.available, snap.available, accuracy: 0.001)

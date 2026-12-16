@@ -59,6 +59,12 @@ struct PSScenario: Decodable {
     var accountId: Int?
 }
 
+/// The parent of one or more transaction accounts. Forecast scenarios hang off it.
+struct PSAccount: Decodable {
+    let id: Int
+    var primaryScenario: PSScenario?
+}
+
 /// One occurrence of a forecast ("budget") event on the PocketSmith calendar.
 struct PSEvent: Decodable {
     let id: String

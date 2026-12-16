@@ -8,7 +8,8 @@ enum BudgetEngine {
         var period: PayPeriod
         /// Transactions from every account, from at least `period.start` to today.
         var transactions: [PSTransaction]
-        /// Forecast events dated inside the period.
+        /// Forecast events from the start of the period onwards. Bills are taken from
+        /// those inside the period; planned one-offs can be dated later.
         var events: [PSEvent]
         /// The category tree (top-level categories with their children).
         var categories: [PSCategory]
@@ -97,6 +98,7 @@ enum BudgetEngine {
             guard day >= period.start, day < period.end else { continue }
             guard event.value < 0, event.isTransfer != true, category.isTransfer != true else { continue }
             guard category.isBill == true, !category.isIncome, !isExcluded(category) else { continue }
+            guard !PlannedSpend.isPlanned(category) else { continue }
             if let parent = event.scenario?.accountId, !countAll, !includedParents.contains(parent) { continue }
             var bill = bills[category.id] ?? Bill(title: category.title)
             let amount = -event.value
@@ -165,15 +167,18 @@ enum BudgetEngine {
 
         // Planned one-off costs dated in this period. Each is held back up to and
         // including its day; after that the real transaction is in "spent" instead.
-        let plannedLines = settings.plannedSpends
-            .filter { $0.day >= period.start && $0.day < period.end && $0.amount > 0 }
+        // They come from PocketSmith (shared), plus any still waiting on this phone to be uploaded.
+        let plannedItems = (input.events.compactMap(PlannedSpend.init(event:)) + settings.plannedSpends)
+            .filter { $0.day >= period.start && $0.amount > 0 }
+            .sorted { ($0.day, $0.title, $0.id) < ($1.day, $1.title, $1.id) }
+        let plannedLines = plannedItems
+            .filter { $0.day < period.end }
             .map { item in
                 SpendSnapshot.PlannedLine(
                     id: item.id, title: item.title, amount: item.amount, day: item.day,
                     remaining: item.isDone || item.day < today ? 0 : item.amount
                 )
             }
-            .sorted { ($0.day, $0.title) < ($1.day, $1.title) }
 
         let target: Double
         if settings.useActualPay, let pay = period.payAmount, pay > 0 {
@@ -194,6 +199,7 @@ enum BudgetEngine {
             pendingCount: pendingCount,
             bills: billLines,
             planned: plannedLines,
+            plannedItems: plannedItems,
             categories: categoryTotals.values.sorted { ($0.spent, $0.title) > ($1.spent, $1.title) },
             recent: Array(lines.sorted { ($0.day, $0.id) > ($1.day, $1.id) }.prefix(60)),
             fetchedAt: input.now,

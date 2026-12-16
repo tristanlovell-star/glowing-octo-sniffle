@@ -3,8 +3,9 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// A small read-only client for the PocketSmith API (https://developers.pocketsmith.com).
-/// It authenticates with a personal developer key and only ever makes GET requests.
+/// A small client for the PocketSmith API (https://developers.pocketsmith.com).
+/// It authenticates with a personal developer key. Everything is read-only except
+/// planned one-off spends, which are saved as forecast events so they are shared.
 struct PocketSmithClient {
     enum APIError: LocalizedError {
         case unauthorized
@@ -54,6 +55,50 @@ struct PocketSmithClient {
         try await all("users/\(userID)/transaction_accounts", query: [:], what: "accounts")
     }
 
+    // MARK: - Planned one-offs (the only things this app writes)
+
+    func account(id: Int) async throws -> PSAccount {
+        let (data, _) = try await get(URL(string: "\(Self.base)/accounts/\(id)")!)
+        return try decode(PSAccount.self, from: data, what: "account")
+    }
+
+    func createCategory(userID: Int, title: String) async throws -> PSCategory {
+        let url = URL(string: "\(Self.base)/users/\(userID)/categories")!
+        let (data, _) = try await send("POST", url, body: ["title": title, "is_bill": false, "is_transfer": false])
+        return try decode(PSCategory.self, from: data, what: "category")
+    }
+
+    /// Adds a one-off forecast event. `amount` is negative for money going out.
+    func createEvent(scenarioID: Int, categoryID: Int, day: Day, amount: Double, note: String) async throws -> PSEvent {
+        let url = URL(string: "\(Self.base)/scenarios/\(scenarioID)/events")!
+        let body: [String: Any] = [
+            "category_id": categoryID, "date": day.iso, "amount": amount,
+            "repeat_type": "once", "repeat_interval": 1, "note": note,
+        ]
+        let (data, _) = try await send("POST", url, body: body)
+        return try decode(PSEvent.self, from: data, what: "forecast")
+    }
+
+    /// Changes the amount and note of one forecast event. PocketSmith can't move an event's date.
+    func updateEvent(id: String, amount: Double, note: String) async throws {
+        _ = try await send("PUT", Self.eventURL(id), body: ["behaviour": "one", "amount": amount, "note": note])
+    }
+
+    func deleteEvent(id: String) async throws {
+        var components = URLComponents(url: Self.eventURL(id), resolvingAgainstBaseURL: false)!
+        components.queryItems = [URLQueryItem(name: "behaviour", value: "one")]
+        do {
+            _ = try await send("DELETE", components.url!, body: nil)
+        } catch APIError.http(404) {
+            // Already removed, most likely from the other phone.
+        }
+    }
+
+    private static func eventURL(_ id: String) -> URL {
+        let safe = id.addingPercentEncoding(withAllowedCharacters: CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? id
+        return URL(string: "\(base)/events/\(safe)")!
+    }
+
     // MARK: - Plumbing
 
     /// Fetches every page of a list endpoint by following the `Link: rel="next"` header.
@@ -96,9 +141,18 @@ struct PocketSmithClient {
     }
 
     private func get(_ url: URL) async throws -> (Data, HTTPURLResponse) {
+        try await send("GET", url, body: nil)
+    }
+
+    private func send(_ method: String, _ url: URL, body: [String: Any]?) async throws -> (Data, HTTPURLResponse) {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        request.httpMethod = method
         request.setValue(apiKey, forHTTPHeaderField: "X-Developer-Key")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        }
 
         let (data, response): (Data, HTTPURLResponse) = try await withCheckedThrowingContinuation { continuation in
             session.dataTask(with: request) { data, response, error in
@@ -135,7 +189,9 @@ enum SpendService {
         let (transactions, categories, accounts) = try await (transactionsTask, categoriesTask, accountsTask)
 
         let period = PayPeriodCalculator.period(today: today, settings: settings, transactions: transactions)
-        let events = try await client.events(userID: userID, from: period.start, to: period.end.adding(days: -1))
+        // Bills only need this period, but planned one-offs can be months away.
+        let horizon = max(period.end.adding(days: -1), today.adding(days: PlannedSync.lookAheadDays))
+        let events = try await client.events(userID: userID, from: period.start, to: horizon)
 
         return BudgetEngine.snapshot(BudgetEngine.Input(
             settings: settings,

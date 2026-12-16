@@ -49,6 +49,7 @@ final class AppModel: ObservableObject {
         guard isConnected, !isLoading else { return }
         isLoading = true
         defer { isLoading = false }
+        await uploadLocalPlanned()
         switch await SnapshotLoader.refresh() {
         case .success(let fresh):
             snapshot = fresh
@@ -118,14 +119,48 @@ final class AppModel: ObservableObject {
         await refresh()
     }
 
-    /// Adds, edits, ticks off or removes planned one-off spends, then recalculates.
-    func updatePlanned(_ change: (inout [PlannedSpend]) -> Void) async {
-        var updated = settings
-        change(&updated.plannedSpends)
-        // Forget items that are well in the past.
-        let cutoff = Day(Date()).adding(days: -60)
-        updated.plannedSpends.removeAll { $0.day < cutoff }
-        await save(updated)
+    // MARK: - Planned one-offs (kept in PocketSmith so they are shared)
+
+    /// Adds a planned spend, or changes `original` into `item`, then recalculates.
+    func savePlanned(_ item: PlannedSpend, replacing original: PlannedSpend?) async {
+        await changePlanned { client, userID, settings in
+            try await PlannedSync.save(item, replacing: original, client: client, userID: userID, settings: &settings)
+        }
+    }
+
+    func deletePlanned(_ item: PlannedSpend) async {
+        await changePlanned { client, _, settings in
+            try await PlannedSync.delete(item, client: client, settings: &settings)
+        }
+    }
+
+    private func changePlanned(_ work: (PocketSmithClient, Int, inout SpendSettings) async throws -> Void) async {
+        guard let key = Store.apiKey, let userID = settings.userID else {
+            errorMessage = "Pull down to refresh, then try again."
+            return
+        }
+        var updated = Store.settings
+        var failure: String?
+        do {
+            try await work(PocketSmithClient(apiKey: key), userID, &updated)
+        } catch {
+            failure = "Couldn't save that to PocketSmith. \(error.localizedDescription)"
+        }
+        Store.settings = updated
+        settings = updated
+        await refresh()
+        if let failure { errorMessage = failure }
+    }
+
+    /// Planned spends added by an older build live on this phone only. Move them to PocketSmith.
+    private func uploadLocalPlanned() async {
+        var pending = Store.settings
+        guard !pending.plannedSpends.isEmpty, let key = Store.apiKey, let userID = pending.userID else { return }
+        try? await PlannedSync.uploadLocal(
+            client: PocketSmithClient(apiKey: key), userID: userID, settings: &pending, today: Day(Date())
+        ) { Store.settings = $0 }
+        Store.settings = pending
+        settings = pending
     }
 
     /// Accounts, categories and likely pay transactions, for the settings pickers.

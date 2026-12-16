@@ -60,7 +60,11 @@ per day       = left to spend ÷ days until the next pay day
   month its date falls in, up to and including that day. After that the real
   purchase is in "spent" instead. If you pay early, swipe right on it and tap
   **Paid** so it isn't counted twice. One dated after the next pay day waits
-  for that pay month. They are stored only on the iPhone you add them on.
+  for that pay month. They are **shared**: each is saved to PocketSmith as a
+  one-off forecast event in a category called **Planned one-offs** (made the
+  first time you add one), so every phone signed in with the same developer key
+  shows the same list, and they appear on the PocketSmith calendar too. This is
+  the only thing the app ever writes to PocketSmith.
 - **Spent so far** is every purchase since pay landed, in your bank, credit
   card and cash accounts, **including pending transactions**. Refunds in an
   expense category reduce it.
@@ -80,7 +84,8 @@ calendar in a category with **Bill** switched on.
   your passcode). They hide again as soon as you leave the app.
 - Your PocketSmith key, your settings and the last set of numbers are stored
   only in the iPhone's Keychain. Nothing is written anywhere else.
-- The app talks only to `api.pocketsmith.com`, and only reads.
+- The app talks only to `api.pocketsmith.com`. It only reads, with one exception:
+  planned one-offs you add are saved there so they can be shared.
 - This repository contains no financial data.
 
 ## Setting it up

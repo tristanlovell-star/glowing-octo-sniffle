@@ -2,8 +2,13 @@ import Foundation
 
 /// A one-off cost you know is coming: roughly how much and roughly when.
 /// Its amount is set aside from spending money until the day arrives or you tick it off.
+///
+/// Planned spends are kept in PocketSmith so everyone using the same PocketSmith
+/// login sees the same list: each is a one-off forecast event in a category
+/// called "Planned one-offs", with the title in the event's note.
 struct PlannedSpend: Codable, Equatable, Identifiable {
-    var id = UUID()
+    /// The PocketSmith event's ID, or a made-up one until it has been saved there.
+    var id = UUID().uuidString
     var title: String
     /// A rough figure is fine.
     var amount: Double
@@ -11,6 +16,32 @@ struct PlannedSpend: Codable, Equatable, Identifiable {
     var day: Day
     /// Ticked off: already paid (so it now shows up in real spending) or no longer happening.
     var isDone = false
+
+    /// The PocketSmith category that marks a forecast event as a planned spend.
+    static let categoryTitle = "Planned one-offs"
+    /// Put in front of the note once it's ticked off.
+    static let paidPrefix = "[paid]"
+
+    static func isPlanned(_ category: PSCategory?) -> Bool {
+        category?.title.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare(categoryTitle) == .orderedSame
+    }
+
+    /// The note saved on the PocketSmith event.
+    var note: String { isDone ? "\(Self.paidPrefix) \(title)" : title }
+}
+
+extension PlannedSpend {
+    /// Reads a planned spend back from a PocketSmith forecast event, or nil if the event isn't one.
+    init?(event: PSEvent) {
+        guard Self.isPlanned(event.category), let day = event.day, abs(event.value) > 0.005 else { return nil }
+        var text = (event.note ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var done = false
+        if text.lowercased().hasPrefix(Self.paidPrefix) {
+            done = true
+            text = String(text.dropFirst(Self.paidPrefix.count)).trimmingCharacters(in: .whitespaces)
+        }
+        self.init(id: event.id, title: text.isEmpty ? "Planned spend" : text, amount: abs(event.value), day: day, isDone: done)
+    }
 }
 
 /// Everything you can change in the app's settings. Stored in the Keychain.
@@ -31,8 +62,11 @@ struct SpendSettings: Codable, Equatable {
     var includedAccountIDs: [Int]?
     /// Categories (and their subcategories) to leave out of spending and bills.
     var excludedCategoryIDs: [Int] = []
-    /// One-off costs you've added by hand. They live only on this iPhone.
+    /// Planned spends that haven't reached PocketSmith yet: ones added by an older
+    /// build, which kept them on the phone. They are uploaded on the next refresh.
     var plannedSpends: [PlannedSpend] = []
+    /// The PocketSmith forecast scenario new planned spends are added to.
+    var plannedScenarioID: Int?
     /// Cached PocketSmith user ID, so each refresh needs one less request.
     var userID: Int?
     var currencyCode: String = "AUD"
@@ -54,6 +88,7 @@ struct SpendSettings: Codable, Equatable {
         includedAccountIDs = try c.decodeIfPresent([Int].self, forKey: .includedAccountIDs)
         excludedCategoryIDs = try c.decodeIfPresent([Int].self, forKey: .excludedCategoryIDs) ?? d.excludedCategoryIDs
         plannedSpends = try c.decodeIfPresent([PlannedSpend].self, forKey: .plannedSpends) ?? d.plannedSpends
+        plannedScenarioID = try c.decodeIfPresent(Int.self, forKey: .plannedScenarioID)
         userID = try c.decodeIfPresent(Int.self, forKey: .userID)
         currencyCode = try c.decodeIfPresent(String.self, forKey: .currencyCode) ?? d.currencyCode
     }

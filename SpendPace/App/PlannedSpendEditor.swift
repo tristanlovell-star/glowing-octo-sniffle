@@ -5,7 +5,9 @@ struct PlannedSpendEditor: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State var item: PlannedSpend
-    let isNew: Bool
+    /// The saved item being changed, or nil when adding a new one.
+    let original: PlannedSpend?
+    private var isNew: Bool { original == nil }
     @State private var date = Date()
 
     var body: some View {
@@ -23,16 +25,16 @@ struct PlannedSpendEditor: View {
                     }
                     DatePicker("Roughly when", selection: $date, displayedComponents: .date)
                 } footer: {
-                    Text("The amount is set aside from the pay month that contains this date, up to and including the day itself. If the spending will be spread over several days, use the last day and lower the amount as you go.")
+                    Text("The amount is set aside from the pay month that contains this date, up to and including the day itself. If the spending will be spread over several days, use the last day and lower the amount as you go. It's saved to PocketSmith, so it shows on every phone using this PocketSmith login.")
                 }
 
                 if !isNew {
                     Section {
                         Toggle("Already paid", isOn: $item.isDone)
                         Button("Delete", role: .destructive) {
-                            let id = item.id
+                            let doomed = original ?? item
                             dismiss()
-                            Task { await model.updatePlanned { $0.removeAll { $0.id == id } } }
+                            Task { await model.deletePlanned(doomed) }
                         }
                     }
                 }
@@ -49,15 +51,7 @@ struct PlannedSpendEditor: View {
                         saved.title = saved.title.trimmingCharacters(in: .whitespaces)
                         saved.day = Day(date)
                         dismiss()
-                        Task {
-                            await model.updatePlanned { list in
-                                if let index = list.firstIndex(where: { $0.id == saved.id }) {
-                                    list[index] = saved
-                                } else {
-                                    list.append(saved)
-                                }
-                            }
-                        }
+                        Task { await model.savePlanned(saved, replacing: original) }
                     }
                     .disabled(item.title.trimmingCharacters(in: .whitespaces).isEmpty || item.amount <= 0)
                 }

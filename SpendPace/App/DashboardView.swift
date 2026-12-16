@@ -63,7 +63,7 @@ struct DashboardView: View {
                 SettingsView()
             }
             .sheet(item: $editingPlanned) { item in
-                PlannedSpendEditor(item: item, isNew: !model.settings.plannedSpends.contains { $0.id == item.id })
+                PlannedSpendEditor(item: item, original: model.snapshot?.plannedItems.first { $0.id == item.id })
             }
         }
     }
@@ -157,9 +157,7 @@ struct DashboardView: View {
 
     private func planned(_ snapshot: SpendSnapshot, _ status: SpendStatus) -> some View {
         // Everything from this pay month onwards, soonest first.
-        let items = model.settings.plannedSpends
-            .filter { $0.day >= snapshot.period.start }
-            .sorted { ($0.day, $0.title) < ($1.day, $1.title) }
+        let items = snapshot.plannedItems
         return Section {
             ForEach(items) { item in
                 let held = snapshot.planned.first { $0.id == item.id }?.remaining ?? 0
@@ -189,16 +187,14 @@ struct DashboardView: View {
                 }
                 .swipeActions(edge: .trailing) {
                     Button("Delete", role: .destructive) {
-                        Task { await model.updatePlanned { $0.removeAll { $0.id == item.id } } }
+                        Task { await model.deletePlanned(item) }
                     }
                 }
                 .swipeActions(edge: .leading) {
                     Button(item.isDone ? "Not paid" : "Paid") {
-                        Task {
-                            await model.updatePlanned { list in
-                                if let index = list.firstIndex(where: { $0.id == item.id }) { list[index].isDone.toggle() }
-                            }
-                        }
+                        var toggled = item
+                        toggled.isDone.toggle()
+                        Task { await model.savePlanned(toggled, replacing: item) }
                     }
                     .tint(.green)
                 }
@@ -216,7 +212,7 @@ struct DashboardView: View {
         } header: {
             Text("Planned one-offs")
         } footer: {
-            Text("Known extras that aren't in PocketSmith's forecast: a rough amount and a rough date. Each is set aside from spending money until its day. Swipe right to mark one paid as soon as you've paid it, so it isn't counted twice.")
+            Text("Known extras that aren't regular bills: a rough amount and a rough date. Each is set aside from spending money until its day. Swipe right to mark one paid as soon as you've paid it, so it isn't counted twice. They're saved in PocketSmith (category "Planned one-offs"), so everyone using this PocketSmith login sees the same list.")
         }
     }
 

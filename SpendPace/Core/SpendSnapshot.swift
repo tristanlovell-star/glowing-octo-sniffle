@@ -34,7 +34,7 @@ struct SpendSnapshot: Codable, Equatable {
     }
 
     struct PlannedLine: Codable, Equatable, Identifiable {
-        var id: UUID
+        var id: String
         var title: String
         var amount: Double
         var day: Day
@@ -60,6 +60,8 @@ struct SpendSnapshot: Codable, Equatable {
     var bills: [BillLine]
     /// Planned one-off costs dated in this period.
     var planned: [PlannedLine] = []
+    /// Every planned one-off from the start of this period onwards, later pay months included.
+    var plannedItems: [PlannedSpend] = []
     var categories: [CategoryLine]
     var recent: [TransactionLine]
     var fetchedAt: Date
@@ -89,6 +91,7 @@ extension SpendSnapshot {
         pendingCount = try c.decode(Int.self, forKey: .pendingCount)
         bills = try c.decode([BillLine].self, forKey: .bills)
         planned = try c.decodeIfPresent([PlannedLine].self, forKey: .planned) ?? []
+        plannedItems = try c.decodeIfPresent([PlannedSpend].self, forKey: .plannedItems) ?? []
         categories = try c.decode([CategoryLine].self, forKey: .categories)
         recent = try c.decode([TransactionLine].self, forKey: .recent)
         fetchedAt = try c.decode(Date.self, forKey: .fetchedAt)
