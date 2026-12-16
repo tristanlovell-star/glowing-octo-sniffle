@@ -352,6 +352,11 @@ final class BudgetEngineTests: XCTestCase {
         // What gets written back to PocketSmith.
         XCTAssertEqual(PlannedSpend(title: "Dance fees", amount: 400, day: Day(iso: "2027-01-28")!, isDone: true).note, "[paid] Dance fees")
         XCTAssertNil(PlannedSpend(event: event("2026-11-20", -300, power)))
+
+        // An item still on the phone that is already in PocketSmith must not be uploaded again.
+        let local = PlannedSpend(id: "old-uuid", title: "christmas presents ", amount: 1_000, day: Day(iso: "2026-12-05")!)
+        XCTAssertTrue(PlannedSync.isSame(local, snap.plannedItems[2]))
+        XCTAssertFalse(PlannedSync.isSame(local, snap.plannedItems[0]))
     }
 
     func testSettingsAndSnapshotsFromOlderBuildsStillLoad() throws {

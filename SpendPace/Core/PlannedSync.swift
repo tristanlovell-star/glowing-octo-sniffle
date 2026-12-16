@@ -66,11 +66,27 @@ enum PlannedSync {
             settings.plannedSpends.removeAll { old in stale.contains { $0.id == old.id } }
             saved(settings)
         }
+        guard let first = settings.plannedSpends.map(\.day).min(),
+              let last = settings.plannedSpends.map(\.day).max() else { return }
+
+        // Never add one that is already there: if an earlier upload reached PocketSmith
+        // but the phone didn't hear back, it must not be sent again.
+        var existing = try await client.events(userID: userID, from: first, to: last).compactMap(PlannedSpend.init(event:))
         for item in settings.plannedSpends {
-            try await create(item, client: client, userID: userID, settings: &settings)
+            if !existing.contains(where: { isSame($0, item) }) {
+                try await create(item, client: client, userID: userID, settings: &settings)
+                existing.append(item)
+            }
             settings.plannedSpends.removeAll { $0.id == item.id }
             saved(settings)
         }
+    }
+
+    /// Same thing on the same day for the same amount, whatever its ID or paid state.
+    static func isSame(_ a: PlannedSpend, _ b: PlannedSpend) -> Bool {
+        a.day == b.day
+            && Int((a.amount * 100).rounded()) == Int((b.amount * 100).rounded())
+            && a.title.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare(b.title.trimmingCharacters(in: .whitespaces)) == .orderedSame
     }
 
     // MARK: - Pieces
@@ -91,14 +107,14 @@ enum PlannedSync {
         }
         settings.plannedScenarioID = scenarioID
         do {
-            _ = try await client.createEvent(
+            try await client.createEvent(
                 scenarioID: scenarioID, categoryID: categoryID, day: item.day, amount: -abs(item.amount), note: item.note
             )
         } catch PocketSmithClient.APIError.http(let code) where remembered != nil && (code == 404 || code == 422) {
             // The remembered scenario may be gone (account closed or re-linked). Look again, once.
             settings.plannedScenarioID = nil
             let fresh = try await findScenario(client: client, userID: userID, settings: settings)
-            _ = try await client.createEvent(
+            try await client.createEvent(
                 scenarioID: fresh, categoryID: categoryID, day: item.day, amount: -abs(item.amount), note: item.note
             )
             settings.plannedScenarioID = fresh

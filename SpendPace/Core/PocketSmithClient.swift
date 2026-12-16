@@ -69,14 +69,15 @@ struct PocketSmithClient {
     }
 
     /// Adds a one-off forecast event. `amount` is negative for money going out.
-    func createEvent(scenarioID: Int, categoryID: Int, day: Day, amount: Double, note: String) async throws -> PSEvent {
+    /// PocketSmith's reply isn't read: any success status means the event exists, and
+    /// treating an unexpected reply as a failure would make the caller add it again.
+    func createEvent(scenarioID: Int, categoryID: Int, day: Day, amount: Double, note: String) async throws {
         let url = URL(string: "\(Self.base)/scenarios/\(scenarioID)/events")!
         let body: [String: Any] = [
             "category_id": categoryID, "date": day.iso, "amount": amount,
             "repeat_type": "once", "repeat_interval": 1, "note": note,
         ]
-        let (data, _) = try await send("POST", url, body: body)
-        return try decode(PSEvent.self, from: data, what: "forecast")
+        _ = try await send("POST", url, body: body)
     }
 
     /// Changes the amount and note of one forecast event. PocketSmith can't move an event's date.
@@ -145,7 +146,8 @@ struct PocketSmithClient {
     }
 
     private func send(_ method: String, _ url: URL, body: [String: Any]?) async throws -> (Data, HTTPURLResponse) {
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        // Changes can take PocketSmith a while (it recalculates the forecast), so give them longer.
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: method == "GET" ? 20 : 60)
         request.httpMethod = method
         request.setValue(apiKey, forHTTPHeaderField: "X-Developer-Key")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
