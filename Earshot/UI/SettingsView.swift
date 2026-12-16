@@ -35,7 +35,7 @@ struct SettingsView: View {
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .onSubmit(saveKeys)
                     if !mailKey.isEmpty { Button("Save key", action: saveKeys) }
-                    TextField(model.settings.mailProvider == .resend ? "From address" : "Inbox to send from", text: $model.settings.mailFrom)
+                    TextField(model.settings.mailProvider == .resend ? "From address" : "Inbox address, e.g. name@agentmail.to", text: $model.settings.mailFrom)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                     Button {
                         Task { await sendTest() }

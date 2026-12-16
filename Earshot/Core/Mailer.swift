@@ -28,7 +28,13 @@ enum Mailer {
             url = URL(string: "https://api.resend.com/emails")!
             body = ["from": settings.mailFrom, "to": [settings.recipient], "subject": subject, "html": html, "text": text]
         case .agentMail:
-            let inbox = settings.mailFrom.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? settings.mailFrom
+            // Accepts either a bare address or the "Name <address>" form, and uses just the address.
+            var address = settings.mailFrom
+            if let open = address.lastIndex(of: "<"), let close = address.lastIndex(of: ">"), open < close {
+                address = String(address[address.index(after: open)..<close])
+            }
+            address = address.trimmingCharacters(in: .whitespacesAndNewlines)
+            let inbox = address.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? address
             url = URL(string: "https://api.agentmail.to/v0/inboxes/\(inbox)/messages/send")!
             body = ["to": [settings.recipient], "subject": subject, "html": html, "text": text]
         }
