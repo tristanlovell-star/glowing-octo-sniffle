@@ -112,10 +112,9 @@ struct ListeningCard: View {
                         Divider()
                         Button("Stop for today", role: .destructive) { model.stopListening() }
                     } label: {
-                        Label("Pause", systemImage: "pause.fill").padding(.horizontal, 6)
+                        Label("Pause", systemImage: "pause.fill").lineLimit(1).frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
-                    .fixedSize()
                     Button { model.mark() } label: {
                         Label("Mark moment", systemImage: "flag.fill").lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity)
                     }

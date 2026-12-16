@@ -24,25 +24,24 @@ struct ContextView: View {
                     if !entries.isEmpty {
                         Section(kind.title) {
                             ForEach(entries) { entry in
-                                Button { editing = entry } label: {
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        HStack {
-                                            Text(entry.name).font(.body.weight(.semibold)).foregroundStyle(.primary)
-                                            if entry.learned {
-                                                Text("Learned").font(.caption2.weight(.semibold))
-                                                    .padding(.horizontal, 6).padding(.vertical, 2)
-                                                    .background(Color.accent.opacity(0.15), in: Capsule())
-                                                    .foregroundStyle(Color.accent)
-                                            }
-                                        }
-                                        if !entry.detail.isEmpty {
-                                            Text(entry.detail).font(.subheadline).foregroundStyle(.secondary)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    HStack {
+                                        Text(entry.name).font(.body.weight(.semibold))
+                                        if entry.learned {
+                                            Text("Learned").font(.caption2.weight(.semibold))
+                                                .padding(.horizontal, 6).padding(.vertical, 2)
+                                                .background(Color.accent.opacity(0.15), in: Capsule())
+                                                .foregroundStyle(Color.accent)
                                         }
                                     }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .contentShape(Rectangle())
+                                    if !entry.detail.isEmpty {
+                                        Text(entry.detail).font(.subheadline).foregroundStyle(.secondary)
+                                    }
                                 }
-                                .buttonStyle(.plain)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                                .onTapGesture { editing = entry }
+                                .accessibilityAddTraits(.isButton)
                             }
                             .onDelete { offsets in
                                 offsets.map { entries[$0] }.forEach { model.book.remove($0) }
