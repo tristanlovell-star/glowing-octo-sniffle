@@ -58,6 +58,13 @@ enum DemoData {
             Engagement(id: ids[3], start: time(15, 40), end: time(15, 46), speechSeconds: 312, source: "phone", status: .recorded),
         ]
         today.markers = [time(11, 34)]
+        today.overview = DayOverview(
+            headline: "Two things are owed by Friday, and the Northline renewal is at risk.",
+            summary: "Harbour's data migration is two days behind and the go-live decision is yours to make by Thursday; Priya would rather slip a week than cut reporting. Northline will only renew if support improves, and has competitors' quotes in hand.",
+            priorities: ["Tell Marcus that Harbour slips a week, and make sure the customer hears it this week.",
+                         "Cost weekend support cover, then send Dana the 30-day plan by Friday."],
+            followUps: ["Aiko: count of duplicate customer records and a clean-up estimate, due tomorrow."],
+            openQuestions: ["Has Dana's director really asked for two competing quotes? It was said once, in passing."])
         today.learned = Array(book.entries.suffix(2))
 
         var yesterday = DayLog(key: DayLog.key(for: Date().addingTimeInterval(-86_400)))

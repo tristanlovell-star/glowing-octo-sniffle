@@ -112,11 +112,14 @@ struct ListeningCard: View {
                         Divider()
                         Button("Stop for today", role: .destructive) { model.stopListening() }
                     } label: {
-                        Label("Pause", systemImage: "pause.fill").frame(maxWidth: .infinity)
+                        Label("Pause", systemImage: "pause.fill").padding(.horizontal, 6)
                     }
                     .buttonStyle(.bordered)
-                    Button { model.mark() } label: { Label("Mark moment", systemImage: "flag.fill").frame(maxWidth: .infinity) }
-                        .buttonStyle(.borderedProminent)
+                    .fixedSize()
+                    Button { model.mark() } label: {
+                        Label("Mark moment", systemImage: "flag.fill").lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
                 case .paused, .interrupted:
                     Button { model.resume() } label: { Label("Resume", systemImage: "play.fill").frame(maxWidth: .infinity) }
                         .buttonStyle(.borderedProminent)
@@ -225,10 +228,11 @@ struct EngagementRow: View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .trailing, spacing: 2) {
                 Text(engagement.start.formatted(date: .omitted, time: .shortened)).font(.subheadline.monospacedDigit())
+                    .lineLimit(1).minimumScaleFactor(0.7)
                 Image(systemName: engagement.source == "watch" ? "applewatch" : "iphone")
                     .font(.caption).foregroundStyle(.tertiary)
             }
-            .frame(width: 62, alignment: .trailing)
+            .frame(width: 68, alignment: .trailing)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.body.weight(engagement.status == .done ? .semibold : .regular))
                     .foregroundStyle(engagement.status == .skipped ? .secondary : .primary)

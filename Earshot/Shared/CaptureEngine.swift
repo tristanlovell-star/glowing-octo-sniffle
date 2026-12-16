@@ -282,14 +282,26 @@ final class CaptureEngine {
         let id = UUID()
         let name = "\(id.uuidString).caf"
         // CAF rather than M4A: a CAF file is still readable if the app is killed mid-recording.
-        let settings: [String: Any] = [
+        let url = directory.appendingPathComponent(name)
+        let compressed: [String: Any] = [
             AVFormatIDKey: kAudioFormatMPEG4AAC,
             AVSampleRateKey: workFormat.sampleRate,
             AVNumberOfChannelsKey: 1,
             AVEncoderBitRateKey: 24_000,
         ]
-        file = try? AVAudioFile(forWriting: directory.appendingPathComponent(name), settings: settings,
-                                commonFormat: .pcmFormatFloat32, interleaved: false)
+        // If this device's encoder won't take those settings, record uncompressed rather than not at all
+        // (about 2 MB a minute; the file is deleted after transcription anyway).
+        let uncompressed: [String: Any] = [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVSampleRateKey: workFormat.sampleRate,
+            AVNumberOfChannelsKey: 1,
+            AVLinearPCMBitDepthKey: 16,
+            AVLinearPCMIsFloatKey: false,
+        ]
+        file = nil
+        for settings in [compressed, uncompressed] where file == nil {
+            file = try? AVAudioFile(forWriting: url, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
+        }
         segment = CapturedSegment(id: id, start: start, end: start, fileName: name, source: source)
         fileSeconds = 0
         binEnergy = 0
@@ -330,7 +342,8 @@ final class CaptureEngine {
         guard case .close(let keep) = event else { return }
         lock.lock()
         let finished = segment
-        file = nil  // closes the file
+        file?.close()
+        file = nil
         segment = nil
         lock.unlock()
         guard let finished else { return }

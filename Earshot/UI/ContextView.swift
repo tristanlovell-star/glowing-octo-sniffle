@@ -39,7 +39,10 @@ struct ContextView: View {
                                             Text(entry.detail).font(.subheadline).foregroundStyle(.secondary)
                                         }
                                     }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
                                 }
+                                .buttonStyle(.plain)
                             }
                             .onDelete { offsets in
                                 offsets.map { entries[$0] }.forEach { model.book.remove($0) }

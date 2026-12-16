@@ -213,7 +213,10 @@ final class AppModel: ObservableObject {
         if let until = pausedUntil, Date() >= until { resume() }
 
         let packTime = packTime(on: Date())
-        if Date() >= packTime {
+        // If a conversation is still going at pack time, the pack waits for it to end (up to 45 minutes)
+        // rather than cutting it in two.
+        let midConversation = status.segmentOpen && Date() < packTime.addingTimeInterval(45 * 60)
+        if Date() >= packTime, !midConversation {
             Task {
                 await packIfDue()
                 // Past the day pack time with nothing left to send: stop for the night, unless the
