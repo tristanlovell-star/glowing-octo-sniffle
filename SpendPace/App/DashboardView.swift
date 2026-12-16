@@ -212,7 +212,7 @@ struct DashboardView: View {
         } header: {
             Text("Planned one-offs")
         } footer: {
-            Text("Known extras that aren't regular bills: a rough amount and a rough date. Each is set aside from spending money until its day. Swipe right to mark one paid as soon as you've paid it, so it isn't counted twice. They're saved in PocketSmith (category "Planned one-offs"), so everyone using this PocketSmith login sees the same list.")
+            Text("Known extras that aren't regular bills: a rough amount and a rough date. Each is set aside from spending money until its day. Swipe right to mark one paid as soon as you've paid it, so it isn't counted twice. They're saved in PocketSmith (category \"Planned one-offs\"), so everyone using this PocketSmith login sees the same list.")
         }
     }
 
