@@ -10,9 +10,9 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        # GitHub sometimes has no Apple-silicon Macs free; an Intel one can be used instead.
+        # Intel by default: GitHub often has no Apple-silicon Macs free. Intel runners are being retired, so switch back to macos-latest when that happens.
         description: "Mac runner to use (e.g. macos-latest, macos-26, macos-15-intel)"
-        default: macos-latest
+        default: macos-15-intel
 
 concurrency:
   group: spendpace-build-${{ github.ref }}
@@ -33,7 +33,7 @@ jobs:
         run: swift test
 
   build:
-    runs-on: ${{ inputs.runner || 'macos-latest' }}
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     timeout-minutes: 30
     defaults:
       run:
