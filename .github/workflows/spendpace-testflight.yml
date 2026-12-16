@@ -73,6 +73,13 @@ jobs:
           chmod 600 "$KEY_PATH"
           echo "KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
 
+      # A development certificate left by an earlier run on a runner with the
+      # same machine name stops Xcode from making a new one.
+      - name: Clear leftover CI signing certificates
+        continue-on-error: true
+        working-directory: .
+        run: ruby .github/scripts/revoke-run-certificates.rb --stale
+
       - name: Archive
         run: |
           # On a fresh runner Xcode can fail to save profiles it downloads

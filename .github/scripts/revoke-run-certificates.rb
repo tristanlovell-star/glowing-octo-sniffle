@@ -11,6 +11,13 @@
 # keychain, so certificates made anywhere else (your Mac, Xcode Cloud,
 # Apple's cloud-managed ones) are never revoked.
 #
+# With --stale (run before signing) it instead clears out development
+# certificates left behind by earlier CI runs: ones Apple lists as
+# "Created via API", which is how it names certificates made with an App Store
+# Connect API key rather than by a person in Xcode. A leftover one for a runner
+# with the same machine name makes Xcode refuse to sign ("already has an Apple
+# Development signing certificate for this machine").
+#
 # Needs ASC_KEY_ID, ASC_ISSUER_ID and KEY_PATH (path to the .p8 file).
 # Uses only the Ruby standard library. Never fails the build.
 
@@ -74,14 +81,15 @@ def main
     return
   end
 
-  serials = local_serials
-  if serials.empty?
+  stale = ARGV.include?("--stale")
+  serials = stale ? [] : local_serials
+  if !stale && serials.empty?
     puts "This run created no signing certificates; nothing to revoke."
     return
   end
 
   jwt = token(key_id, issuer_id, File.read(key_path))
-  url = "#{API}/v1/certificates?limit=200&fields%5Bcertificates%5D=serialNumber,name,certificateType"
+  url = "#{API}/v1/certificates?limit=200&fields%5Bcertificates%5D=serialNumber,name,displayName,certificateType"
   revoked = 0
   while url
     res = request(Net::HTTP::Get, url, jwt)
@@ -92,12 +100,19 @@ def main
     body = JSON.parse(res.body)
     body.fetch("data", []).each do |cert|
       attrs = cert["attributes"] || {}
-      next unless serials.include?(normalise(attrs["serialNumber"]))
+      if stale
+        development = attrs["certificateType"].to_s.include?("DEVELOPMENT")
+        from_ci = "#{attrs['name']} #{attrs['displayName']}".downcase.include?("created via api")
+        puts "Found #{attrs['certificateType']} certificate \"#{attrs['displayName']}\"#{' (left by CI)' if development && from_ci}."
+        next unless development && from_ci
+      else
+        next unless serials.include?(normalise(attrs["serialNumber"]))
+      end
 
       del = request(Net::HTTP::Delete, "#{API}/v1/certificates/#{cert['id']}", jwt)
       if del.is_a?(Net::HTTPSuccess)
         revoked += 1
-        puts "Revoked #{attrs['certificateType']} certificate made by this run."
+        puts "Revoked #{attrs['certificateType']} certificate #{stale ? 'left by an earlier run' : 'made by this run'}."
       else
         puts "::warning::Could not revoke a #{attrs['certificateType']} certificate (HTTP #{del.code}). " \
              "The API key may not be allowed to revoke certificates."
@@ -105,7 +120,7 @@ def main
     end
     url = body.dig("links", "next")
   end
-  puts "Revoked #{revoked} of #{serials.size} certificate(s) created on this machine."
+  puts stale ? "Revoked #{revoked} leftover CI certificate(s)." : "Revoked #{revoked} of #{serials.size} certificate(s) created on this machine."
 end
 
 begin
