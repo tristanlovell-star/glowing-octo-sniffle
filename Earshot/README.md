@@ -10,6 +10,10 @@ evening:
 - An overview: what the day amounted to, what to do first, who to chase, and
   anything it wasn't sure about
 
+| Today | A conversation | The day pack | Context book |
+| --- | --- | --- | --- |
+| ![Today](Docs/today.jpg) | ![Conversation](Docs/conversation.jpg) | ![Day pack](Docs/pack.jpg) | ![Context](Docs/context.jpg) |
+
 It is not a transcript of your day. Silence is never recorded, small talk and
 background chatter are dropped, and each note carries the few words that back
 it up.
