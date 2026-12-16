@@ -1,0 +1,120 @@
+# Earshot — an always-on listener for iPhone and Apple Watch that turns the day's conversations
+# into notes and emails them each evening.
+# Generate the Xcode project with XcodeGen (run from this Earshot folder):
+#   brew install xcodegen
+#   xcodegen generate
+#   open Earshot.xcodeproj
+#
+# Before running on a real iPhone, change BASE_BUNDLE_ID below to something
+# unique to you (e.g. com.yourname.earshot) and pick your Team in Xcode.
+
+name: Earshot
+
+options:
+  deploymentTarget:
+    iOS: "26.0"
+    watchOS: "11.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    BASE_BUNDLE_ID: com.example.earshot
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: ""
+
+targets:
+  Earshot:
+    type: application
+    platform: iOS
+    sources:
+      - App
+      - Core
+      - UI
+      - Shared
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Earshot
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        LSApplicationCategoryType: public.app-category.productivity
+        NSMicrophoneUsageDescription: "Earshot listens for conversations through the day so it can note what was agreed. It only records while someone is speaking."
+        NSSpeechRecognitionUsageDescription: "Earshot turns recorded conversations into text on this iPhone so notes can be written from them."
+        NSCalendarsFullAccessUsageDescription: "Earshot looks at what was in your calendar when a conversation happened, to label the notes with the right meeting and people."
+        # audio: keep listening with the phone locked. fetch: wake up to send the evening day pack.
+        UIBackgroundModes:
+          - audio
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - earshot.daypack
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(BASE_BUNDLE_ID)
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    dependencies:
+      - target: EarshotWatch
+
+  EarshotWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - Watch
+      - Shared
+    info:
+      path: Watch/Info.plist
+      properties:
+        CFBundleDisplayName: Earshot
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        NSMicrophoneUsageDescription: "Earshot can record conversations from your Apple Watch when it's the better microphone, and send them to your iPhone to be turned into notes."
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: $(BASE_BUNDLE_ID)
+        # Lets a recording started on the watch carry on when the wrist is lowered.
+        UIBackgroundModes:
+          - audio
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(BASE_BUNDLE_ID).watchkitapp
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+
+  EarshotTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - Tests
+    dependencies:
+      - target: Earshot
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: $(BASE_BUNDLE_ID).tests
+
+schemes:
+  Earshot:
+    build:
+      targets:
+        Earshot: all
+        EarshotTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - EarshotTests
+    archive:
+      config: Release
+  EarshotWatch:
+    build:
+      targets:
+        EarshotWatch: all
+    run:
+      config: Debug
