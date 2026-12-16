@@ -2,7 +2,7 @@ import Foundation
 
 /// A made-up day, shown when the app is launched with `-demo` (used for the screenshots in the README).
 enum DemoData {
-    private static func time(_ hour: Int, _ minute: Int) -> Date {
+    static func time(_ hour: Int, _ minute: Int) -> Date {
         Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: Date()) ?? Date()
     }
 
@@ -13,10 +13,6 @@ enum DemoData {
         settings.onboarded = true
         settings.recipient = "you@example.com"
         return settings
-    }
-
-    static var status: CaptureEngine.Status {
-        CaptureEngine.Status(mode: .listening, hearing: true, level: -31, segmentOpen: true, segmentSpeech: 312, segmentStart: time(15, 40))
     }
 
     static var book: ContextBook {

@@ -8,6 +8,11 @@ on:
       - "Earshot/**"
       - ".github/workflows/earshot-build.yml"
   workflow_dispatch:
+    inputs:
+      runner:
+        # GitHub sometimes has no Apple-silicon Macs free; an Intel one can be used instead.
+        description: "Mac runner to use (e.g. macos-latest, macos-26, macos-15-intel)"
+        default: macos-latest
 
 concurrency:
   group: earshot-build-${{ github.ref }}
@@ -17,8 +22,22 @@ permissions:
   contents: write
 
 jobs:
+  test:
+    # The voice gate, conversation grouping, context book and day pack are plain Swift,
+    # so their tests run on a cheap Linux machine without waiting for a Mac.
+    runs-on: ubuntu-latest
+    container: swift:6.0
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: Earshot
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit tests
+        run: swift test
+
   build:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     timeout-minutes: 40
     defaults:
       run:

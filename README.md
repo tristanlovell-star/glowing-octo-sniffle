@@ -1,8 +1,10 @@
 # Bus Times
 
-> This repo also holds two other apps, each in its own folder with its own README:
+> This repo also holds other apps, each in its own folder with its own README:
 > [Spend Pace](SpendPace/README.md), an iPhone widget that tracks the pay month
-> against PocketSmith, and [Apex GP](ApexGP/README.md), an Apple TV racing game.
+> against PocketSmith, [Apex GP](ApexGP/README.md), an Apple TV racing game, and
+> [Earshot](Earshot/README.md), an always-on listener for iPhone and Apple Watch
+> that turns the day's conversations into notes and emails them each evening.
 
 An iPhone widget and Apple Watch complication that show the next buses at a
 Translink (South East Queensland) stop, plus **when you need to leave** to

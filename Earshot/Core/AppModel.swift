@@ -59,7 +59,8 @@ final class AppModel: ObservableObject {
             settings = DemoData.settings
             book = DemoData.book
             days = DemoData.days
-            status = DemoData.status
+            status = CaptureEngine.Status(mode: .listening, hearing: true, level: -31, segmentOpen: true,
+                                          segmentSpeech: 312, segmentStart: DemoData.time(15, 40))
             for (id, lines) in DemoData.transcripts { saveTranscript(lines, for: id) }
             selectedTab = ["today": 0, "conversation": 0, "pack": 0, "history": 1, "context": 2, "settings": 3][demoScreen ?? ""] ?? 0
             return
