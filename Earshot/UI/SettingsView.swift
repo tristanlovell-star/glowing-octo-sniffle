@@ -94,6 +94,12 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    NavigationLink("Diagnostics") { DiagnosticsView() }
+                } footer: {
+                    Text("A record of what the app did and when (never what was said). Useful if something doesn't arrive.")
+                }
+
+                Section {
                     Text("Recording other people can be restricted by law and by workplace rules, and the rules differ between states and countries. Make sure the people you talk to know, and pause Earshot when a conversation shouldn't be recorded.")
                         .font(.footnote).foregroundStyle(.secondary)
                 } header: {
@@ -132,6 +138,43 @@ struct SettingsView: View {
             testResult = "Sent. Check your inbox (and spam folder)."
         } catch {
             testResult = error.localizedDescription
+        }
+    }
+}
+
+/// The app's own record of events, for working out what happened while the phone was in a pocket.
+struct DiagnosticsView: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var text = Log.text
+
+    var body: some View {
+        ScrollView {
+            Text(text.isEmpty ? "Nothing recorded yet." : text)
+                .font(.caption.monospaced())
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
+                .padding()
+        }
+        .defaultScrollAnchor(.bottom)
+        .navigationTitle("Diagnostics")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button { text = Log.text } label: { Image(systemName: "arrow.clockwise") }
+                ShareLink(item: text) { Image(systemName: "square.and.arrow.up") }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            Button {
+                Task {
+                    await model.processPending(force: true)
+                    text = Log.text
+                }
+            } label: {
+                Text("Process waiting conversations now").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .padding()
         }
     }
 }

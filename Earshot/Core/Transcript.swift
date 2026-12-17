@@ -9,6 +9,32 @@ enum Transcriber {
         var text: String
     }
 
+    /// One recognised word and when it was said (seconds into the recording).
+    struct Word: Equatable {
+        var start: Double
+        var duration: Double
+        var text: String
+    }
+
+    /// Joins single words into passages: a new one starts after a pause, at the end of a sentence,
+    /// or when one has run on for half a minute.
+    static func passages(from words: [Word]) -> [Piece] {
+        var pieces: [Piece] = []
+        for word in words.sorted(by: { $0.start < $1.start }) {
+            let text = word.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { continue }
+            let end = word.start + word.duration
+            if let last = pieces.last, word.start - last.end < 0.9, end - last.start < 30,
+               !(last.text.last.map { ".?!".contains($0) } ?? false) {
+                pieces[pieces.count - 1].text += " " + text
+                pieces[pieces.count - 1].end = max(last.end, end)
+            } else {
+                pieces.append(Piece(start: word.start, end: end, text: text))
+            }
+        }
+        return pieces
+    }
+
     /// Adds the time of day to each piece, and a guess at whose voice it is.
     ///
     /// The owner's voice is usually the loudest thing the device hears, because the device is on them.

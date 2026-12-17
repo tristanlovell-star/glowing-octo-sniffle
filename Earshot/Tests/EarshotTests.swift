@@ -117,6 +117,22 @@ final class EarshotTests: XCTestCase {
         XCTAssertTrue(Transcriber.lines(from: pieces, segment: segment, fallbackStart: start).allSatisfy { $0.voice.isEmpty })
     }
 
+    func testWordsAreJoinedIntoPassages() {
+        let words = [
+            Transcriber.Word(start: 0.0, duration: 0.3, text: "I'll"),
+            Transcriber.Word(start: 0.4, duration: 0.3, text: "send"),
+            Transcriber.Word(start: 0.8, duration: 0.3, text: "it."),
+            Transcriber.Word(start: 1.2, duration: 0.3, text: "Thanks"),   // new sentence
+            Transcriber.Word(start: 5.0, duration: 0.4, text: "Anyway"),   // after a pause
+            Transcriber.Word(start: 5.5, duration: 0.4, text: "moving on"),
+        ]
+        let passages = Transcriber.passages(from: words)
+        XCTAssertEqual(passages.map(\.text), ["I'll send it.", "Thanks", "Anyway moving on"])
+        XCTAssertEqual(passages[0].start, 0)
+        XCTAssertEqual(passages[0].end, 1.1, accuracy: 0.001)
+        XCTAssertEqual(passages[2].start, 5)
+    }
+
     // MARK: - Context book
 
     func testLearningAddsAndUpdatesButNeverOverwritesTheOwner() {

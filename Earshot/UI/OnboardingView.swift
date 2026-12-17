@@ -26,6 +26,7 @@ struct OnboardingView: View {
                 Button {
                     Task {
                         micAllowed = await AVAudioApplication.requestRecordPermission()
+                        _ = await Transcriber.speechAllowed()
                         _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
                         if await !CalendarContext.requestAccess() { model.settings.useCalendar = false }
                         model.settings.onboarded = true
@@ -36,7 +37,7 @@ struct OnboardingView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .padding(.top, 6)
-                Text("You'll be asked for the microphone, notifications (to tell you the pack was sent) and your calendar (to label conversations with the meeting they were in).")
+                Text("You'll be asked for the microphone, speech recognition (it stays on this iPhone), notifications (to tell you the pack was sent) and your calendar (to label conversations with the meeting they were in).")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             .padding(24)

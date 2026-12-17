@@ -66,6 +66,8 @@ final class AppModel: ObservableObject {
             return
         }
 
+        Log.start(in: root)
+        Log.add("App started")
         settings = load(Settings.self, from: settingsFile) ?? Settings()
         book = load(ContextBook.self, from: bookFile) ?? ContextBook()
         let files = (try? FileManager.default.contentsOfDirectory(at: daysFolder, includingPropertiesForKeys: nil)) ?? []
@@ -84,8 +86,16 @@ final class AppModel: ObservableObject {
         let known = Set(days.flatMap(\.engagements).map { "\($0.id.uuidString).caf" })
         for (segment, _) in engine.orphans(excluding: known) { ingest(segment) }
         engine.recover()
+        let waiting = days.flatMap(\.pending).count
+        if waiting > 0 { Log.add("\(waiting) conversations waiting from earlier") }
+        // Ask for speech recognition now, while the app is on screen, and fetch the speech model if needed.
+        _ = await Transcriber.speechAllowed()
+        activity = "Checking the speech model"
+        await Transcriber.prepare(language: settings.language)
+        activity = nil
         await packIfDue()
-        if shouldProcessNow { await processPending() }
+        // The app has just been opened, so catch up on anything waiting whatever the battery setting.
+        await processPending(force: true)
     }
 
     // MARK: - Days
@@ -152,17 +162,20 @@ final class AppModel: ObservableObject {
             do {
                 engine.configure(gate: settings.gate, logic: settings.segments)
                 try engine.start()
+                Log.add("Listening started")
                 listeningSince = Date()
                 pausedUntil = nil
                 notice = nil
                 scheduleBackgroundWake()
             } catch {
                 notice = "Couldn't start listening: \(error.localizedDescription)"
+                Log.add("Couldn't start listening: \(error.localizedDescription)")
             }
         }
     }
 
     func stopListening() {
+        if engine.mode != .off { Log.add("Listening stopped") }
         engine.stop()
         pausedUntil = nil
         listeningSince = nil
@@ -198,6 +211,7 @@ final class AppModel: ObservableObject {
     }
 
     private func received(_ new: CaptureEngine.Status) {
+        if new.mode != status.mode { Log.add("Microphone: \(new.mode.rawValue)") }
         // In the background nothing is on screen, so only changes that matter are published.
         if isForeground || new.mode != status.mode || new.hearing != status.hearing || new.segmentOpen != status.segmentOpen {
             status = new
@@ -254,6 +268,7 @@ final class AppModel: ObservableObject {
                                     speechSeconds: segment.speechSeconds, source: segment.source,
                                     audioFile: segment.fileName, segment: segment)
         mutateDay(key) { $0.engagements.append(engagement) }
+        Log.add("Conversation recorded by \(segment.source): \(Int(segment.speechSeconds)) s of speech")
         if shouldProcessNow { Task { await processPending() } }
     }
 
@@ -299,7 +314,12 @@ final class AppModel: ObservableObject {
             activity = "Transcribing \(label)"
             let url = engine.directory.appendingPathComponent(current.audioFile ?? "\(id.uuidString).caf")
             do {
-                let pieces = try await Transcriber.transcribe(url: url, language: settings.language, vocabulary: book.vocabulary)
+                Log.add("Transcribing \(label) (\(Int(current.speechSeconds)) s, app \(isForeground ? "open" : "in background"))")
+                let pieces = try await Transcriber.transcribe(url: url, language: settings.language, vocabulary: book.vocabulary) { step in
+                    Task { @MainActor in
+                        if self.activity?.hasPrefix("Transcribing") == true { self.activity = "Transcribing \(label) · \(step)" }
+                    }
+                }
                 let lines = Transcriber.lines(from: pieces, segment: current.segment, fallbackStart: current.start)
                 let words = lines.reduce(0) { $0 + $1.text.split(separator: " ").count }
                 saveTranscript(lines, for: id)
@@ -316,7 +336,7 @@ final class AppModel: ObservableObject {
                 }
             } catch {
                 mutateEngagement(id) {
-                    $0.error = "Transcription failed: \(error.localizedDescription)"
+                    $0.error = "Couldn't transcribe this yet. \(error.localizedDescription)"
                     $0.attempts += 1
                 }
                 return true
@@ -340,6 +360,7 @@ final class AppModel: ObservableObject {
         do {
             let notes = try await Analyst().notes(lines: lines, book: book, calendar: calendar, markers: markers,
                                                   earlier: earlier, source: current.source)
+            Log.add("Notes written for \(label): \(notes.relevant ? "\(notes.items.count) notes" : "nothing worth keeping")")
             let learned = book.apply(notes.contextUpdates, at: current.start)
             mutateDay(dayKey) { day in
                 day.learned.append(contentsOf: learned)
@@ -362,6 +383,7 @@ final class AppModel: ObservableObject {
             }
             return true
         } catch let error as Analyst.AnalystError {
+            Log.add("Notes failed for \(label): \(error.localizedDescription)")
             mutateEngagement(id) {
                 $0.error = error.localizedDescription
                 $0.attempts += error.isTemporary ? 1 : 100
@@ -369,6 +391,7 @@ final class AppModel: ObservableObject {
             return !error.isTemporary
         } catch {
             // Almost always no network. Leave it and try again later.
+            Log.add("Notes couldn't be requested for \(label): \(error.localizedDescription)")
             mutateEngagement(id) { $0.error = "Waiting for a connection to write notes." }
             return false
         }
@@ -421,6 +444,7 @@ final class AppModel: ObservableObject {
             try? await Task.sleep(for: .milliseconds(500))
         }
         mutateDay(key) { $0.lastPackAttempt = Date() }
+        Log.add("Day pack for \(key): starting (\(manual ? "asked for" : "automatic"))")
         var waited = 0
         while processing, waited < 300 {
             try? await Task.sleep(for: .seconds(1))
@@ -441,6 +465,7 @@ final class AppModel: ObservableObject {
                 }
             } catch {
                 notice = "Couldn't write the day's overview: \(error.localizedDescription)"
+                Log.add("Day overview failed: \(error.localizedDescription)")
             }
         }
 
@@ -454,14 +479,17 @@ final class AppModel: ObservableObject {
                     $0.packedAt = Date()
                     $0.emailed = true
                 }
+                Log.add("Day pack emailed: \(finished.kept.count) conversations, \(finished.items.count) notes, \(finished.pending.count) still waiting")
                 notify("Day pack sent", "\(finished.kept.count) conversations, \(finished.items.count) notes. It's in your inbox.")
             } catch {
                 notice = "The day pack couldn't be emailed: \(error.localizedDescription)"
+                Log.add("Day pack email failed: \(error.localizedDescription)")
                 if manual { mutateDay(key) { $0.lastPackAttempt = nil } }
                 notify("Day pack not sent", error.localizedDescription)
             }
         } else {
             mutateDay(key) { $0.packedAt = Date() }
+            Log.add("Day pack ready, but email isn't set up")
             notify("Day pack ready", "Open Earshot to read or share it. Set up email in Settings to have it sent.")
         }
     }
