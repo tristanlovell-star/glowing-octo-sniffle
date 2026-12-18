@@ -14,6 +14,7 @@ let package = Package(
             "Core/Models.swift",
             "Core/Transcript.swift",
             "Core/DayPack.swift",
+            "Core/ICS.swift",
             "Core/DemoData.swift",
         ]),
         .testTarget(name: "EarshotTests", dependencies: ["Earshot"], path: "Tests"),

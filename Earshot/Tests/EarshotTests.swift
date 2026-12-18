@@ -173,6 +173,113 @@ final class EarshotTests: XCTestCase {
         XCTAssertTrue(book.vocabulary.contains("Harbour rollout"))
     }
 
+    // MARK: - Work calendar feed
+
+    /// A feed in the style Outlook publishes: its own time zone names, wrapped lines, repeating meetings.
+    private let feed = """
+    BEGIN:VCALENDAR
+    BEGIN:VTIMEZONE
+    TZID:E. Australia Standard Time
+    BEGIN:STANDARD
+    TZOFFSETFROM:+1000
+    TZOFFSETTO:+1000
+    END:STANDARD
+    END:VTIMEZONE
+    BEGIN:VEVENT
+    UID:one
+    SUMMARY:Budget review\\, Q3
+    DTSTART;TZID=E. Australia Standard Time:20261218T100000
+    DTEND;TZID=E. Australia Standard Time:20261218T110000
+    LOCATION:Level 14 boardroom
+    DESCRIPTION:Bring the capex numbers.\\n\\n________________\\nMicrosoft Teams me
+     eting Join on your computer
+    ORGANIZER;CN="Nair, Priya":mailto:priya@example.com
+    ATTENDEE;CN=Marcus Webb;ROLE=REQ-PARTICIPANT:mailto:marcus@example.com
+    BEGIN:VALARM
+    TRIGGER:-PT15M
+    DESCRIPTION:Reminder
+    END:VALARM
+    END:VEVENT
+    BEGIN:VEVENT
+    UID:standup
+    SUMMARY:Stand-up
+    DTSTART;TZID=E. Australia Standard Time:20261102T090000
+    DTEND;TZID=E. Australia Standard Time:20261102T091500
+    RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR;UNTIL=20261231T000000Z
+    EXDATE;TZID=E. Australia Standard Time:20261216T090000
+    END:VEVENT
+    BEGIN:VEVENT
+    UID:standup
+    RECURRENCE-ID;TZID=E. Australia Standard Time:20261218T090000
+    SUMMARY:Stand-up (moved)
+    DTSTART;TZID=E. Australia Standard Time:20261218T093000
+    DTEND;TZID=E. Australia Standard Time:20261218T094500
+    END:VEVENT
+    BEGIN:VEVENT
+    UID:steerco
+    SUMMARY:Steering committee
+    DTSTART:20260113T040000Z
+    DTEND:20260113T050000Z
+    RRULE:FREQ=MONTHLY;BYDAY=TU;BYSETPOS=2
+    END:VEVENT
+    BEGIN:VEVENT
+    UID:gone
+    SUMMARY:Cancelled thing
+    STATUS:CANCELLED
+    DTSTART:20261218T000000Z
+    DTEND:20261218T010000Z
+    END:VEVENT
+    BEGIN:VEVENT
+    UID:leave
+    SUMMARY:Annual leave
+    DTSTART;VALUE=DATE:20261218
+    DTEND;VALUE=DATE:20261219
+    END:VEVENT
+    END:VCALENDAR
+    """
+
+    /// A time in Brisbane (UTC+10, no daylight saving) on a day in December 2026.
+    private func brisbane(_ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Australia/Brisbane")!
+        return calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour, minute: minute))!
+    }
+
+    func testFeedMeetingIsReadWithPeopleAndTidyDetails() {
+        let events = ICS.events(in: feed, from: brisbane(18, 10, 15), to: brisbane(18, 10, 45))
+        XCTAssertEqual(events.count, 1)
+        XCTAssertEqual(events.first?.title, "Budget review, Q3")
+        XCTAssertEqual(events.first?.start, brisbane(18, 10))
+        XCTAssertEqual(events.first?.end, brisbane(18, 11))
+        XCTAssertEqual(events.first?.location, "Level 14 boardroom")
+        XCTAssertEqual(events.first?.people, ["Nair, Priya", "Marcus Webb"])
+        XCTAssertEqual(events.first?.details, "Bring the capex numbers.", "the video-call boilerplate is dropped")
+    }
+
+    func testRepeatingMeetingsRespectExceptionsAndMoves() {
+        func titles(_ day: Int) -> [String] {
+            ICS.events(in: feed, from: brisbane(day, 8), to: brisbane(day, 9, 50)).map(\.title)
+        }
+        XCTAssertEqual(titles(14), ["Stand-up"], "a Monday in the series")
+        XCTAssertEqual(titles(15), [], "Tuesday isn't one of its days")
+        XCTAssertEqual(titles(16), [], "this Wednesday was removed from the series")
+        XCTAssertEqual(titles(18), ["Stand-up (moved)"], "this Friday's was moved to 9:30")
+        XCTAssertEqual(ICS.events(in: feed, from: brisbane(18, 9, 30), to: brisbane(18, 9, 40)).first?.start, brisbane(18, 9, 30))
+    }
+
+    func testMonthlyMeetingOnTheSecondTuesday() {
+        // 04:00 UTC is 2 pm in Brisbane. The second Tuesday of December 2026 is the 8th.
+        XCTAssertEqual(ICS.events(in: feed, from: brisbane(8, 14), to: brisbane(8, 15)).map(\.title), ["Steering committee"])
+        XCTAssertEqual(ICS.events(in: feed, from: brisbane(1, 14), to: brisbane(1, 15)).map(\.title), [])
+        XCTAssertEqual(ICS.events(in: feed, from: brisbane(15, 14), to: brisbane(15, 15)).map(\.title), [])
+    }
+
+    func testCancelledAndAllDayEntriesAreLeftOut() {
+        let titles = ICS.events(in: feed, from: brisbane(18, 0), to: brisbane(19, 0)).map(\.title)
+        XCTAssertEqual(titles, ["Stand-up (moved)", "Budget review, Q3"])
+        XCTAssertEqual(ICS.count(in: feed), 4)
+    }
+
     // MARK: - Day pack
 
     func testDayPackListsEveryNoteUnderItsKind() {

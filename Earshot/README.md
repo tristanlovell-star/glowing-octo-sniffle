@@ -76,6 +76,19 @@ you, and entries for people, organisations, projects, terms and standing facts.
   your own. *Write the notes again* on any conversation re-does its notes with
   the book as it is now.
 
+### Calendars
+
+Earshot looks at what was in your calendar when a conversation happened, so notes
+are labelled with the right meeting and the people invited.
+
+- **The iPhone's calendars** are used once you allow access.
+- **A work calendar by link** (Settings › Work calendar), for one that can't be
+  added to the phone. Paste the calendar's published ICS link (in Outlook on the
+  web: Settings › Calendar › Shared calendars › Publish a calendar, "Can view all
+  details"). Meeting titles, invitees and the invitation text are read from it,
+  including repeating meetings. The link is kept in the Keychain and fetched only
+  from the phone, about every half hour while conversations are being processed.
+
 ### iPhone and Apple Watch
 
 The **iPhone** does the all-day listening, because it has the battery for it.

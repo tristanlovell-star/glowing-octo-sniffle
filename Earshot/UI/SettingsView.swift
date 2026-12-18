@@ -8,6 +8,10 @@ struct SettingsView: View {
     @State private var hasMailKey = Keychain.mailKey != nil
     @State private var testResult: String?
     @State private var testing = false
+    @State private var calendarLink = ""
+    @State private var hasCalendarLink = Keychain.calendarLink != nil
+    @State private var calendarResult: String?
+    @State private var checkingCalendar = false
 
     var body: some View {
         NavigationStack {
@@ -94,6 +98,35 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    SecureField(hasCalendarLink ? "Link saved. Paste a new one to replace it." : "Paste the calendar's published link (ICS)", text: $calendarLink)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .onSubmit { Task { await saveCalendarLink() } }
+                    if !calendarLink.isEmpty { Button("Save and check link") { Task { await saveCalendarLink() } } }
+                    if hasCalendarLink {
+                        Button {
+                            Task { await checkCalendar() }
+                        } label: {
+                            HStack {
+                                Text("Refresh now")
+                                if checkingCalendar { Spacer(); ProgressView() }
+                            }
+                        }
+                        .disabled(checkingCalendar)
+                        Button("Remove work calendar", role: .destructive) {
+                            Keychain.calendarLink = nil
+                            WorkCalendar.forget()
+                            hasCalendarLink = false
+                            calendarResult = nil
+                        }
+                    }
+                    if let calendarResult { Text(calendarResult).font(.footnote).foregroundStyle(.secondary) }
+                } header: {
+                    Text("Work calendar")
+                } footer: {
+                    Text("For a calendar that isn't on this iPhone. In Outlook on the web: Settings › Calendar › Shared calendars › Publish a calendar, choose \"Can view all details\", and copy the ICS link. Earshot reads meeting titles, who's invited and the invitation text from it, and uses them to label conversations and name the people in them. The link is kept in the Keychain and fetched only from this iPhone; like your notes, the meeting details for a conversation are sent to Claude with its transcript. Anyone with the link can read the calendar, so check your organisation allows publishing it.")
+                }
+
+                Section {
                     NavigationLink("Diagnostics") { DiagnosticsView() }
                 } footer: {
                     Text("A record of what the app did and when (never what was said). Useful if something doesn't arrive.")
@@ -127,6 +160,30 @@ struct SettingsView: View {
         hasMailKey = Keychain.mailKey != nil
         // Anything that was waiting on a key can go ahead now.
         Task { await model.processPending(force: true) }
+    }
+
+    private func saveCalendarLink() async {
+        guard !calendarLink.isEmpty else { return }
+        guard WorkCalendar.feedURL(for: calendarLink) != nil else {
+            calendarResult = WorkCalendar.FeedError.badLink.localizedDescription
+            return
+        }
+        Keychain.calendarLink = calendarLink
+        calendarLink = ""
+        hasCalendarLink = true
+        WorkCalendar.forget()
+        await checkCalendar()
+    }
+
+    private func checkCalendar() async {
+        checkingCalendar = true
+        defer { checkingCalendar = false }
+        do {
+            try await WorkCalendar.refresh(force: true)
+            calendarResult = WorkCalendar.summary()
+        } catch {
+            calendarResult = error.localizedDescription
+        }
     }
 
     private func sendTest() async {

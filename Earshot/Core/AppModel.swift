@@ -90,6 +90,7 @@ final class AppModel: ObservableObject {
         if waiting > 0 { Log.add("\(waiting) conversations waiting from earlier") }
         // Ask for speech recognition now, while the app is on screen, and fetch the speech model if needed.
         _ = await Transcriber.speechAllowed()
+        try? await WorkCalendar.refresh()
         activity = "Checking the speech model"
         await Transcriber.prepare(language: settings.language)
         activity = nil
@@ -353,7 +354,9 @@ final class AppModel: ObservableObject {
         activity = "Writing notes for \(label)"
         let lines = transcript(for: id)
         guard let dayKey = days.first(where: { $0.engagements.contains { $0.id == id } })?.key, let day = day(dayKey) else { return true }
-        let calendar = settings.useCalendar ? CalendarContext.events(from: current.start, to: current.end) : []
+        try? await WorkCalendar.refresh()
+        let calendar = WorkCalendar.lines(from: current.start, to: current.end)
+            + (settings.useCalendar ? CalendarContext.events(from: current.start, to: current.end) : [])
         let markers = day.markers.filter { $0 >= current.start.addingTimeInterval(-60) && $0 <= current.end.addingTimeInterval(60) }
         let previous = day.kept.last { $0.end <= current.start && current.start.timeIntervalSince($0.end) < 600 }
         let earlier = previous.map { "\($0.title). \($0.summary)" } ?? ""

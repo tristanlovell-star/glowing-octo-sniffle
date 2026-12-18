@@ -13,6 +13,12 @@ enum Keychain {
         set { write("earshot.mail-api-key", newValue) }
     }
 
+    /// The published link to a work calendar. Anyone holding it can read the calendar, so it's kept here.
+    static var calendarLink: String? {
+        get { read("earshot.work-calendar-link") }
+        set { write("earshot.work-calendar-link", newValue) }
+    }
+
     private static func read(_ service: String) -> String? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
