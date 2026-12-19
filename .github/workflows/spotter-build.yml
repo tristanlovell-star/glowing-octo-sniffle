@@ -73,9 +73,17 @@ jobs:
           xcrun simctl status_bar "$DEVICE" override --time "9:41" --batteryState charged --batteryLevel 100 || true
           mkdir -p screenshots
           for screen in onboarding today program food progress coach equipment workout busy detail travel kid kidplate kidrewards family kidfamily kidparty parentview; do
-            xcrun simctl launch "$DEVICE" "$BUNDLE" -demo -demoScreen "$screen"
+            PID=$(xcrun simctl launch "$DEVICE" "$BUNDLE" -demo -demoScreen "$screen" | awk '{print $NF}')
             sleep 6
             xcrun simctl io "$DEVICE" screenshot "screenshots/$screen.png"
+            # A nearly empty picture means the app hadn't drawn yet. Say what it was doing, then try once more.
+            if [ "$(stat -f%z "screenshots/$screen.png")" -lt 90000 ]; then
+              echo "::warning::$screen was blank after 6 seconds; looking at what the app is doing and retrying."
+              sample "$PID" 2 -mayDie 2>/dev/null | sed -n '/Call graph:/,/Total number in stack/p' | head -70 || true
+              sleep 12
+              xcrun simctl io "$DEVICE" screenshot "screenshots/$screen.png"
+              echo "$screen after retry: $(stat -f%z "screenshots/$screen.png") bytes"
+            fi
             xcrun simctl terminate "$DEVICE" "$BUNDLE" || true
           done
           # The watch app too, if a watch simulator is available. Never fails the build.
