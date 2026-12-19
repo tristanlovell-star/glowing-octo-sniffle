@@ -23,6 +23,15 @@ struct KidRootView: View {
                 .tag(3)
         }
         .tint(.purple)
+        .overlay {
+            if let celebration = store.kidCelebration {
+                CelebrationOverlay(celebration: celebration) { id in
+                    if store.kidCelebration?.id == id { withAnimation { store.kidCelebration = nil } }
+                }
+                .id(celebration.id)
+                .transition(.opacity)
+            }
+        }
         .task { await store.refreshKidDay() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
@@ -41,7 +50,6 @@ struct KidTodayView: View {
     @EnvironmentObject private var store: AppStore
     @State private var showParents = false
     @State private var customising = false
-    @State private var celebration: Celebration?
     /// What had been finished the last time we looked, so only new wins are celebrated.
     @State private var seenDone: Set<String>?
     @State private var seenLevel: Int?
@@ -51,14 +59,24 @@ struct KidTodayView: View {
         let quests = KidGame.quests(day: day, plates: store.platesToday, profile: store.data.kid)
         let today = quests.map(\.earned).reduce(0, +)
         let streak = KidGame.streak(data: store.data)
+        let challenges = store.kidChallenges
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
                     header(points: today, streak: streak)
+                    if !challenges.isEmpty {
+                        VStack(spacing: 10) {
+                            ForEach(challenges) { challenge in
+                                KidChallengeCard(challenge: challenge)
+                            }
+                        }
+                    }
+                    ChestCard(finished: quests.filter(\.done).count)
                     VStack(spacing: 10) {
                         SectionTitle("Today's quests")
-                        ForEach(quests) { quest in
+                        ForEach(Array(quests.enumerated()), id: \.element.id) { index, quest in
                             QuestRow(quest: quest, day: day)
+                                .popIn(delay: Double(index) * 0.05)
                         }
                     }
                     if !store.data.healthEnabled {
@@ -100,22 +118,17 @@ struct KidTodayView: View {
                 if seenDone == nil { seenDone = Set(quests.filter(\.done).map(\.id)) }
                 if seenLevel == nil { seenLevel = KidGame.level(total: KidGame.totalPoints(data: store.data)).level }
                 if store.demoScreen == "kidparty" {
-                    celebration = Celebration(emoji: "⭐️", title: "All-rounder bonus!", points: 2, big: true)
+                    store.kidCelebration = Celebration(emoji: "⭐️", title: "All-rounder bonus!", points: 2, big: true)
                 }
             }
             .onChange(of: quests.filter(\.done).map(\.id)) { _, done in
                 celebrate(done: Set(done), quests: quests, total: today)
             }
-            .overlay {
-                if let celebration {
-                    CelebrationOverlay(celebration: celebration) { id in
-                        if self.celebration?.id == id { withAnimation { self.celebration = nil } }
-                    }
-                        .id(celebration.id)
-                        .transition(.opacity)
-                }
+            .onChange(of: today) { _, _ in store.checkChallenges() }
+            .refreshable {
+                await store.refreshKidDay()
+                await store.syncFamily()
             }
-            .refreshable { await store.refreshKidDay() }
         }
     }
 
@@ -129,40 +142,48 @@ struct KidTodayView: View {
         seenLevel = level
         guard !fresh.isEmpty || levelledUp else { return }
         if total >= KidGame.maxPerDay {
-            celebration = Celebration(emoji: "🏆", title: "Perfect day! Every quest done.", points: total, big: true)
+            store.kidCelebration = Celebration(emoji: "🏆", title: "Perfect day! Every quest done.", points: total, big: true)
         } else if levelledUp {
-            celebration = Celebration(emoji: "🚀", title: "Level \(level)! You levelled up.", points: fresh.map(\.points).reduce(0, +), big: true)
+            store.kidCelebration = Celebration(emoji: "🚀", title: "Level \(level)! You levelled up.", points: fresh.map(\.points).reduce(0, +), big: true)
         } else if let best = fresh.max(by: { ($0.kind == .bonus ? 10 : $0.points) < ($1.kind == .bonus ? 10 : $1.points) }) {
-            celebration = Celebration(emoji: best.emoji, title: "\(best.title) done!", points: best.points,
+            store.kidCelebration = Celebration(emoji: best.emoji, title: "\(best.title) done!", points: best.points,
                                       big: best.points >= 3 || best.kind == .bonus)
         }
     }
 
     private func header(points: Int, streak: Int) -> some View {
         let level = KidGame.level(total: KidGame.totalPoints(data: store.data))
+        let bonus = KidGame.bonusPoints(on: Date(), data: store.data)
         return Card {
             HStack(spacing: 16) {
-                ZStack {
-                    Circle().stroke(Color.purple.opacity(0.18), lineWidth: 10)
-                    Circle().trim(from: 0, to: min(Double(points) / Double(KidGame.maxPerDay), 1))
-                        .stroke(Color.purple, style: StrokeStyle(lineWidth: 10, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                    Text(store.data.kid.avatar).font(.system(size: 44))
-                }
-                .frame(width: 96, height: 96)
-                .onTapGesture { customising = true }
+                KidBuddy(avatar: store.data.kid.avatar, points: points)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("\(points) points today").font(.title2.bold())
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("\(points + bonus)")
+                            .font(.system(size: 34, weight: .heavy, design: .rounded))
+                            .foregroundStyle(.purple)
+                            .contentTransition(.numericText())
+                            .animation(.snappy, value: points + bonus)
+                        Text("points today").font(.headline)
+                    }
+                    if bonus > 0 {
+                        Text("including \(bonus) bonus ⭐️").font(.caption.weight(.semibold)).foregroundStyle(.orange)
+                    }
                     Text("Level \(level.level)").font(.subheadline.weight(.semibold)).foregroundStyle(.purple)
                     ProgressView(value: Double(level.into), total: Double(level.size)).tint(.purple)
+                        .animation(.easeOut(duration: 0.6), value: level.into)
                     Text("\(level.size - level.into) points to level \(level.level + 1)").font(.caption).foregroundStyle(.secondary)
                 }
             }
             if streak > 0 {
-                Label("\(streak)-day streak! Keep it going.", systemImage: "flame.fill")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.orange)
+                HStack(spacing: 6) {
+                    Image(systemName: "flame.fill").symbolEffect(.pulse, options: .repeating)
+                    Text("\(streak)-day streak! Keep it going.")
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.orange)
             }
+            Text("Tap your buddy to play.").font(.caption2).foregroundStyle(.secondary)
         }
     }
 }
@@ -171,28 +192,62 @@ private struct QuestRow: View {
     var quest: KidGame.Quest
     var day: KidDay
     @EnvironmentObject private var store: AppStore
+    @State private var pop = false
+    @State private var showTip = false
 
     var body: some View {
-        HStack(spacing: 12) {
-            Text(quest.emoji)
-                .font(.title)
-                .frame(width: 50, height: 50)
-                .background((quest.done ? Color.green : Color.purple).opacity(0.14), in: Circle())
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text(quest.title).font(.subheadline.weight(.semibold))
-                    Spacer()
-                    Text(quest.done ? "+\(quest.points) ✓" : "\(quest.earned)/\(quest.points)")
-                        .font(.caption.weight(.bold).monospacedDigit())
-                        .foregroundStyle(quest.done ? Color.green : Color.secondary)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                Text(quest.emoji)
+                    .font(.title)
+                    .frame(width: 50, height: 50)
+                    .background((quest.done ? Color.green : Color.purple).opacity(0.14), in: Circle())
+                    .scaleEffect(pop ? 1.4 : 1)
+                    .rotationEffect(.degrees(pop ? 18 : 0))
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(quest.title).font(.subheadline.weight(.semibold))
+                        Spacer()
+                        Text(quest.done ? "+\(quest.points) ✓" : "\(quest.earned)/\(quest.points)")
+                            .font(.caption.weight(.bold).monospacedDigit())
+                            .foregroundStyle(quest.done ? Color.green : Color.secondary)
+                            .contentTransition(.numericText())
+                    }
+                    Text(quest.detail).font(.caption).foregroundStyle(.secondary)
+                    ProgressView(value: quest.progress).tint(quest.done ? .green : .purple)
+                        .animation(.easeOut(duration: 0.6), value: quest.progress)
                 }
-                Text(quest.detail).font(.caption).foregroundStyle(.secondary)
-                ProgressView(value: quest.progress).tint(quest.done ? .green : .purple)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { showTip.toggle() }
+                }
+                action
             }
-            action
+            if quest.kind == .water {
+                WaterDrops(count: day.water, goal: store.data.kid.waterGoal) { glasses in
+                    store.updateKidDay { $0.water = glasses }
+                }
+                .padding(.leading, 62)
+            }
+            if showTip {
+                Text(KidGame.tip(quest.kind))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.purple.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .top)))
+            }
         }
         .padding(12)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .onChange(of: quest.done) { _, done in
+            guard done else { return }
+            withAnimation(.spring(response: 0.25, dampingFraction: 0.35)) { pop = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                withAnimation(.spring(response: 0.4, dampingFraction: 0.5)) { pop = false }
+            }
+        }
     }
 
     /// The button for quests that are ticked off by hand.
@@ -200,10 +255,7 @@ private struct QuestRow: View {
     private var action: some View {
         switch quest.kind {
         case .water:
-            HStack(spacing: 4) {
-                if day.water > 0 { tap("minus") { store.updateKidDay { $0.water = max($0.water - 1, 0) } } }
-                tap("plus") { store.updateKidDay { $0.water += 1 } }
-            }
+            tap("plus") { store.updateKidDay { $0.water += 1 } }
         case .outside:
             tap(day.playedOutside ? "checkmark" : "plus", on: day.playedOutside) {
                 store.updateKidDay { $0.playedOutside.toggle() }
@@ -376,13 +428,14 @@ struct PlateResult: View {
             Card {
                 Text("On your plate").font(.headline)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 8)], alignment: .leading, spacing: 8) {
-                    ForEach(plate.groups) { group in
+                    ForEach(Array(plate.groups.enumerated()), id: \.element.id) { index, group in
                         Text("\(group.emoji) \(group.title)")
                             .font(.subheadline.weight(.medium))
                             .padding(.horizontal, 10)
                             .padding(.vertical, 7)
                             .frame(maxWidth: .infinity)
                             .background((group == .sometimes ? Color.orange : Color.green).opacity(0.16), in: Capsule())
+                            .popIn(delay: 0.15 + Double(index) * 0.1)
                     }
                 }
                 if !plate.foods.isEmpty {
@@ -437,6 +490,7 @@ struct PlateCheckSheet: View {
                         Label("+\(earned) point\(earned == 1 ? "" : "s")!", systemImage: "star.fill")
                             .font(.title2.bold())
                             .foregroundStyle(.purple)
+                            .popIn()
                         PlateResult(plate: result)
                         Button("Done") { dismiss() }.buttonStyle(BigButtonStyle())
                     } else {
@@ -544,6 +598,8 @@ struct PlateCheckSheet: View {
 
 struct KidRewardsView: View {
     @EnvironmentObject private var store: AppStore
+    /// Starts at zero so the money counts up and the bars grow when the tab opens.
+    @State private var grown = false
 
     var body: some View {
         let start = KidGame.weekStart(Date())
@@ -557,10 +613,12 @@ struct KidRewardsView: View {
                     Card {
                         Text("THIS WEEK").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                         HStack(alignment: .firstTextBaseline) {
-                            Text(String(format: "$%.2f", money)).font(.system(size: 44, weight: .bold, design: .rounded))
+                            Text(String(format: "$%.2f", grown ? money : 0)).font(.system(size: 44, weight: .bold, design: .rounded))
+                                .contentTransition(.numericText())
                             Text("pocket money earned").font(.subheadline).foregroundStyle(.secondary)
                         }
-                        ProgressView(value: min(Double(points), Double(capPoints)), total: Double(max(capPoints, 1))).tint(.purple)
+                        CoinRow(dollars: money)
+                        ProgressView(value: grown ? min(Double(points), Double(capPoints)) : 0, total: Double(max(capPoints, 1))).tint(.purple)
                         HStack {
                             Text("\(points) points").font(.footnote.weight(.semibold))
                             Spacer()
@@ -576,18 +634,13 @@ struct KidRewardsView: View {
                         SectionTitle("Badges · \(badges.filter(\.earned).count) of \(badges.count)")
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                             ForEach(badges) { badge in
-                                VStack(spacing: 4) {
-                                    Text(badge.emoji).font(.system(size: 36)).opacity(badge.earned ? 1 : 0.25)
-                                    Text(badge.title).font(.subheadline.weight(.semibold))
-                                    Text(badge.detail).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                                }
-                                .frame(maxWidth: .infinity, minHeight: 104)
-                                .padding(10)
-                                .background(badge.earned ? Color.yellow.opacity(0.16) : Color(.secondarySystemGroupedBackground),
-                                            in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                BadgeTile(badge: badge)
                             }
                         }
+                        Text("Tap a badge to give it a spin.").font(.caption).foregroundStyle(.secondary)
                     }
+
+                    StickerBook(owned: store.data.stickers)
 
                     if !store.data.payouts.isEmpty {
                         VStack(spacing: 8) {
@@ -610,6 +663,10 @@ struct KidRewardsView: View {
             }
             .background { KidBackground() }
             .navigationTitle("Rewards")
+            .onAppear {
+                withAnimation(.spring(response: 0.9, dampingFraction: 0.75).delay(0.15)) { grown = true }
+            }
+            .onDisappear { grown = false }
         }
     }
 
@@ -625,7 +682,7 @@ struct KidRewardsView: View {
                         Text(future ? "" : "\(points)").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
                         RoundedRectangle(cornerRadius: 5, style: .continuous)
                             .fill(Calendar.current.isDateInToday(day) ? Color.purple : Color.purple.opacity(0.45))
-                            .frame(height: max(CGFloat(points) / CGFloat(KidGame.maxPerDay) * 80, future ? 0 : 3))
+                            .frame(height: max(min(CGFloat(points) / CGFloat(KidGame.maxPerDay), 1) * 80 * (grown ? 1 : 0.05), future ? 0 : 3))
                         Text(day.formatted(.dateTime.weekday(.narrow))).font(.caption2).foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity)

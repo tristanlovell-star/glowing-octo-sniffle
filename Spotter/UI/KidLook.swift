@@ -23,6 +23,7 @@ enum KidLook {
 /// The background behind a kid's screens: the theme they picked, or their own photo.
 struct KidBackground: View {
     @EnvironmentObject private var store: AppStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let kid = store.data.kid
@@ -41,6 +42,7 @@ struct KidBackground: View {
             } else if let theme = KidTheme(rawValue: kid.theme ?? "plain"), theme != .plain {
                 LinearGradient(colors: KidLook.colours(theme), startPoint: .topLeading, endPoint: .bottomTrailing)
                     .opacity(0.6)
+                if !reduceMotion { ThemeParticles(theme: theme) }
             }
         }
         .ignoresSafeArea()
@@ -194,9 +196,12 @@ struct CelebrationOverlay: View {
             }
             VStack(spacing: 8) {
                 Text(celebration.emoji).font(.system(size: celebration.big ? 84 : 60))
-                Text("+\(celebration.points) point\(celebration.points == 1 ? "" : "s")")
-                    .font(.system(size: celebration.big ? 40 : 30, weight: .heavy, design: .rounded))
-                    .foregroundStyle(.purple)
+                    .rotationEffect(.degrees(shown ? 0 : -30))
+                if celebration.points > 0 {
+                    Text("+\(celebration.points) point\(celebration.points == 1 ? "" : "s")")
+                        .font(.system(size: celebration.big ? 40 : 30, weight: .heavy, design: .rounded))
+                        .foregroundStyle(.purple)
+                }
                 Text(celebration.title).font(.headline).multilineTextAlignment(.center)
             }
             .padding(28)

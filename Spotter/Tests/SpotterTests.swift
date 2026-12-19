@@ -413,6 +413,59 @@ final class SpotterTests: XCTestCase {
         XCTAssertLessThanOrEqual(week, 7 * KidGame.maxPerDay)
     }
 
+    func testGrownUpsSeeKidsProgressAndChallengesEarnBonuses() throws {
+        // What a kid's phone shares adds up the same way the kid's own screens do.
+        let kid = DemoData.makeKid()
+        let summary = KidGame.summary(data: kid)
+        XCTAssertEqual(summary.quests.count, 8)
+        XCTAssertEqual(summary.pointsToday, KidGame.points(on: Date(), data: kid))
+        XCTAssertEqual(summary.weekPoints, summary.weekDays.reduce(0, +))
+        XCTAssertEqual(summary.weekDollars, KidGame.dollars(points: summary.weekPoints, rewards: kid.rewards))
+        XCTAssertTrue(summary.hasWatch)
+        XCTAssertFalse(summary.lastWeekPaid)
+        // It survives the trip to the server and back.
+        let sent = try JSONEncoder().encode(summary)
+        XCTAssertEqual(try JSONDecoder().decode(KidSummary.self, from: sent), summary)
+        // Nothing about what was eaten goes along: no food names, no energy figures.
+        let text = String(decoding: sent, as: UTF8.self)
+        XCTAssertFalse(text.contains("Weet-Bix"))
+        XCTAssertFalse(text.lowercased().contains("calor"))
+        print("SPOTTER| kid summary: \(summary.pointsToday) today, week \(summary.weekPoints) = $\(summary.weekDollars), level \(summary.level), \(summary.quests.filter(\.done).count) quests done")
+
+        // A challenge is measured from the day's numbers, and its bonus is added on top of the quests.
+        let today = Calendar.current.startOfDay(for: Date())
+        var data = AppData()
+        data.mode = .kid
+        data.kidDays = [KidDay(day: today, steps: 6_000, activeMinutes: 45)]
+        let steps = FamilyChallenge(id: "a", from: "dad", to: "kid", title: "8,000 steps", emoji: "👟", kind: "steps", target: 8_000,
+                                    bonus: 2, day: FamilyClient.dayKey(), createdAt: 0, doneAt: nil)
+        let base = KidGame.questPoints(on: today, data: data)
+        XCTAssertEqual(KidGame.progress(of: steps, day: data.kidDays[0], questPoints: base), 0.75, accuracy: 0.001)
+        var active = steps
+        active.kind = "active"
+        active.target = 45
+        XCTAssertEqual(KidGame.progress(of: active, day: data.kidDays[0], questPoints: base), 1)
+        data.kidBonuses = [KidBonus(id: "a", day: today, title: "8,000 steps", emoji: "👟", points: 2, from: "Dad")]
+        XCTAssertEqual(KidGame.points(on: today, data: data), base + 2)
+        XCTAssertEqual(KidGame.questPoints(on: today, data: data), base)
+
+        // What the server sends a grown-up decodes, with the kids' progress and challenges.
+        let family = DemoData.family(me: "dad")
+        XCTAssertEqual(family.kids?.count, 2)
+        XCTAssertNil(DemoData.family(me: "kid1").kids)
+        XCTAssertEqual(DemoData.family(me: "kid1").challenges?.map(\.to), ["kid1"])
+        let raw = #"{"me":"a","members":[],"days":{},"cheers":[],"quest":null,"kids":{"k":{"day":"2026-12-19","quests":[{"id":"active","title":"Get moving","emoji":"🏃","detail":"61 of 60","earned":4,"points":4,"progress":1}],"badges":[],"pointsToday":6,"bonusToday":0,"weekStart":"2026-12-14","weekPoints":64,"weekDollars":6.4,"weekDays":[10,12],"capDollars":15,"dollarsPer100":10,"lastWeekStart":"2026-12-07","lastWeekPoints":88,"lastWeekDollars":8.8,"lastWeekPaid":true,"level":3,"levelInto":20,"levelSize":150,"totalPoints":320,"streak":4,"stickers":0,"hasWatch":true,"sleepHours":null,"water":0,"goals":{"steps":10000,"activeMinutes":60,"sleepHours":9.5,"water":5},"updatedAt":1797673333358}},"challenges":[{"id":"c","from":"a","to":"k","title":"60 active minutes","emoji":"🎯","kind":"active","target":60,"bonus":5,"day":"2026-12-19","createdAt":1,"doneAt":null}]}"#
+        let decoded = try JSONDecoder().decode(FamilySnapshot.self, from: Data(raw.utf8))
+        XCTAssertEqual(decoded.kids?["k"]?.weekDollars, 6.4)
+        XCTAssertEqual(decoded.kids?["k"]?.quests.first?.done, true)
+        XCTAssertEqual(decoded.challenges?.first?.bonus, 5)
+
+        // The sticker chest hands out new stickers until the book is full.
+        XCTAssertFalse(["🦄"].contains(KidGame.nextSticker(owned: KidGame.stickerBook.filter { $0 != "🐉" })))
+        XCTAssertEqual(KidGame.nextSticker(owned: KidGame.stickerBook.filter { $0 != "🐉" }), "🐉")
+        XCTAssertEqual(Set(KidGame.stickerBook).count, KidGame.stickerBook.count)
+    }
+
     func testFamilyQuestAddsEveryonesStepsThisWeek() throws {
         let family = DemoData.family(me: "dad")
         let quest = FamilyQuest.progress(family)

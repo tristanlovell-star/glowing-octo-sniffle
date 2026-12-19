@@ -49,6 +49,92 @@ struct FamilyGoal: Codable, Hashable {
     var byMember: [String: Int]
 }
 
+/// One of a kid's quests today, as the grown-ups see it.
+struct KidQuestStatus: Codable, Hashable, Identifiable {
+    var id: String
+    var title: String
+    var emoji: String
+    var detail: String
+    var earned: Int
+    var points: Int
+    var progress: Double
+
+    var done: Bool { points > 0 && earned >= points }
+}
+
+struct KidBadgeStatus: Codable, Hashable, Identifiable {
+    var id: String
+    var emoji: String
+    var title: String
+    var earned: Bool
+}
+
+struct KidGoals: Codable, Hashable {
+    var steps = 0
+    var activeMinutes = 0
+    var sleepHours = 0.0
+    var water = 0
+}
+
+/// How a kid's game is going: quests, points, level and pocket money. Sent by the kid's phone and
+/// shown to the grown-ups only. Nothing about what they ate beyond how many plates they checked.
+struct KidSummary: Codable, Hashable {
+    /// The day the quests are for, as "2026-12-19".
+    var day: String
+    var quests: [KidQuestStatus]
+    var badges: [KidBadgeStatus]
+    var pointsToday: Int
+    var bonusToday: Int
+    var weekStart: String
+    var weekPoints: Int
+    var weekDollars: Double
+    /// Points for each day of this week so far, Monday first.
+    var weekDays: [Int]
+    var capDollars: Double
+    var dollarsPer100: Double
+    var lastWeekStart: String
+    var lastWeekPoints: Int
+    var lastWeekDollars: Double
+    var lastWeekPaid: Bool
+    var level: Int
+    var levelInto: Int
+    var levelSize: Int
+    var totalPoints: Int
+    var streak: Int
+    var stickers: Int
+    /// True when today's active minutes came from an Apple Watch.
+    var hasWatch: Bool
+    var sleepHours: Double?
+    var water: Int
+    var goals: KidGoals
+    /// When the kid's phone last sent this, in milliseconds.
+    var updatedAt: Double?
+}
+
+/// A challenge a grown-up set a kid for one day, worth bonus points.
+struct FamilyChallenge: Codable, Hashable, Identifiable {
+    var id: String
+    var from: String
+    var to: String
+    var title: String
+    var emoji: String
+    /// "steps", "active" (minutes), "points", or "custom" (the kid ticks it off).
+    var kind: String
+    var target: Int
+    var bonus: Int
+    var day: String
+    var createdAt: Double
+    var doneAt: Double?
+}
+
+/// Pocket money a grown-up marked as paid from their own phone.
+struct FamilyPayout: Codable, Hashable {
+    var weekStart: String
+    var points: Int
+    var amount: Double
+    var at: Double
+}
+
 struct FamilySnapshot: Codable, Hashable {
     var me: String
     var members: [FamilyMember]
@@ -57,6 +143,12 @@ struct FamilySnapshot: Codable, Hashable {
     var cheers: [FamilyCheer]
     /// The family's own goal, when one is set; otherwise the weekly walk is used.
     var quest: FamilyGoal?
+    /// Kid's member id → how their game is going. Only sent to grown-ups.
+    var kids: [String: KidSummary]?
+    /// Grown-ups get every recent challenge; a kid gets their own.
+    var challenges: [FamilyChallenge]?
+    /// Sent to a kid's phone: weeks a grown-up has marked as paid.
+    var payouts: [FamilyPayout]?
 }
 
 /// Saved on the phone once it has joined.
@@ -103,6 +195,15 @@ struct FamilyClient {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"
         return formatter.string(from: date)
+    }
+
+    /// The start of the day a key like "2026-12-13" names, in this phone's time zone.
+    static func date(fromKey key: String) -> Date? {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.date(from: key)
     }
 
     private func request(_ method: String, _ path: String, body: [String: Any]? = nil, token: String? = Keychain.familyToken) async throws -> Data {
@@ -179,6 +280,31 @@ struct FamilyClient {
 
     func clearGoal() async throws {
         _ = try await request("DELETE", "api/quest")
+    }
+
+    /// A kid's phone reports how their game is going, for the grown-ups.
+    func post(kid summary: KidSummary) async throws {
+        let raw = try JSONEncoder().encode(summary)
+        guard let body = try JSONSerialization.jsonObject(with: raw) as? [String: Any] else { return }
+        _ = try await request("PUT", "api/kid", body: body)
+    }
+
+    func challenge(to member: String, title: String, emoji: String, kind: String, target: Int, bonus: Int) async throws {
+        _ = try await request("POST", "api/challenges", body: [
+            "to": member, "title": title, "emoji": emoji, "kind": kind, "target": target, "bonus": bonus, "day": Self.dayKey(),
+        ])
+    }
+
+    func finishChallenge(_ id: String) async throws {
+        _ = try await request("POST", "api/challenges/\(id)/done", body: [:])
+    }
+
+    func removeChallenge(_ id: String) async throws {
+        _ = try await request("DELETE", "api/challenges/\(id)")
+    }
+
+    func markPaid(kid member: String, weekStart: String, points: Int, amount: Double) async throws {
+        _ = try await request("POST", "api/kids/\(member)/paid", body: ["weekStart": weekStart, "points": points, "amount": amount])
     }
 
     func usage() async throws -> FamilyUsage {
@@ -305,7 +431,7 @@ extension AppStore {
         if data.mode == .kid {
             let day = kidToday
             let points = KidGame.points(on: Date(), data: data)
-            return FamilyDay(score: Int((Double(points) / Double(KidGame.maxPerDay) * 100).rounded()), steps: day.steps,
+            return FamilyDay(score: min(Int((Double(points) / Double(KidGame.maxPerDay) * 100).rounded()), 100), steps: day.steps,
                              activeMinutes: day.activeMinutes ?? 0, points: points, streak: KidGame.streak(data: data),
                              headline: "\(points) points · \(platesToday.count) plate\(platesToday.count == 1 ? "" : "s") checked")
         }
@@ -332,9 +458,11 @@ extension AppStore {
         let client = FamilyClient()
         do {
             try await client.post(day: familyDay())
+            if data.mode == .kid { try? await client.post(kid: KidGame.summary(data: data)) }
             let snapshot = try await client.family()
             family = snapshot
             familyError = nil
+            if data.mode == .kid { await absorbFamilyNews(snapshot) }
             // Announce cheers that arrived since last time, once.
             let seen = data.familyLink?.lastCheerSeen ?? 0
             let fresh = snapshot.cheers.filter { $0.to == snapshot.me && $0.at > seen }
@@ -358,5 +486,127 @@ extension AppStore {
         await FamilyClient().leave()
         data.familyLink = nil
         family = nil
+    }
+}
+
+// MARK: - What a kid's phone shares with the grown-ups, and challenges
+
+extension KidGame {
+    /// How the game is going right now, for the grown-ups' phones.
+    static func summary(data: AppData, now: Date = Date()) -> KidSummary {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: now)
+        let record = data.kidDays.first { calendar.isDate($0.day, inSameDayAs: today) } ?? KidDay(day: today)
+        let plates = data.plates.filter { calendar.isDate($0.date, inSameDayAs: today) }
+        let quests = KidGame.quests(day: record, plates: plates, profile: data.kid).map { quest in
+            KidQuestStatus(id: quest.id, title: quest.title, emoji: quest.emoji, detail: quest.detail,
+                           earned: quest.earned, points: quest.points, progress: quest.progress)
+        }
+        let thisWeek = weekStart(now)
+        let lastWeek = calendar.date(byAdding: .day, value: -7, to: thisWeek) ?? thisWeek
+        let weekPoints = KidGame.weekPoints(starting: thisWeek, data: data)
+        let lastPoints = KidGame.weekPoints(starting: lastWeek, data: data)
+        var weekDays: [Int] = []
+        for offset in 0..<7 {
+            guard let day = calendar.date(byAdding: .day, value: offset, to: thisWeek), day <= now else { break }
+            weekDays.append(points(on: day, data: data))
+        }
+        let total = totalPoints(data: data)
+        let level = KidGame.level(total: total)
+        let lastKey = FamilyClient.dayKey(lastWeek)
+        return KidSummary(
+            day: FamilyClient.dayKey(now), quests: quests,
+            badges: badges(data: data, now: now).map { KidBadgeStatus(id: $0.id, emoji: $0.emoji, title: $0.title, earned: $0.earned) },
+            pointsToday: points(on: now, data: data), bonusToday: bonusPoints(on: now, data: data),
+            weekStart: FamilyClient.dayKey(thisWeek), weekPoints: weekPoints,
+            weekDollars: dollars(points: weekPoints, rewards: data.rewards), weekDays: weekDays,
+            capDollars: data.rewards.weeklyCap, dollarsPer100: data.rewards.dollarsPer100,
+            lastWeekStart: lastKey, lastWeekPoints: lastPoints,
+            lastWeekDollars: dollars(points: lastPoints, rewards: data.rewards),
+            lastWeekPaid: data.payouts.contains { FamilyClient.dayKey($0.weekStart) == lastKey },
+            level: level.level, levelInto: level.into, levelSize: level.size, totalPoints: total,
+            streak: streak(data: data, now: now), stickers: Set(data.stickers).count,
+            hasWatch: record.activeMinutes != nil, sleepHours: record.sleepHours, water: record.water,
+            goals: KidGoals(steps: data.kid.stepsGoal, activeMinutes: data.kid.activeMinutesGoal,
+                            sleepHours: data.kid.sleepHoursGoal, water: data.kid.waterGoal),
+            updatedAt: now.timeIntervalSince1970 * 1000)
+    }
+
+    /// How far along a measured challenge is, 0–1. Custom challenges are ticked off by hand.
+    static func progress(of challenge: FamilyChallenge, day: KidDay, questPoints: Int) -> Double {
+        guard challenge.target > 0 else { return 0 }
+        let value: Int
+        switch challenge.kind {
+        case "steps": value = day.steps
+        case "active": value = day.activeMinutes ?? 0
+        case "points": value = questPoints
+        default: return 0
+        }
+        return min(Double(value) / Double(challenge.target), 1)
+    }
+}
+
+extension AppStore {
+    /// Today's challenges for this kid, newest last.
+    var kidChallenges: [FamilyChallenge] {
+        guard let family, data.mode == .kid else { return [] }
+        let today = FamilyClient.dayKey()
+        return (family.challenges ?? []).filter { $0.to == family.me && $0.day == today }.sorted { $0.createdAt < $1.createdAt }
+    }
+
+    func challengeDone(_ challenge: FamilyChallenge) -> Bool {
+        challenge.doneAt != nil || data.kidBonuses.contains { $0.id == challenge.id }
+    }
+
+    /// Awards the bonus for any of today's challenges that have just been met.
+    func checkChallenges() {
+        guard data.mode == .kid else { return }
+        let day = kidToday
+        let base = KidGame.questPoints(on: Date(), data: data)
+        for challenge in kidChallenges where !challengeDone(challenge) && challenge.kind != "custom" {
+            if KidGame.progress(of: challenge, day: day, questPoints: base) >= 1 { completeChallenge(challenge) }
+        }
+    }
+
+    /// Gives the bonus points, celebrates, and tells the grown-ups.
+    func completeChallenge(_ challenge: FamilyChallenge) {
+        guard data.mode == .kid, !data.kidBonuses.contains(where: { $0.id == challenge.id }) else { return }
+        let from = family?.members.first { $0.id == challenge.from }?.name ?? "a grown-up"
+        data.kidBonuses.append(KidBonus(id: challenge.id, day: Calendar.current.startOfDay(for: Date()), title: challenge.title,
+                                        emoji: challenge.emoji, points: challenge.bonus, from: from))
+        kidCelebration = Celebration(emoji: challenge.emoji, title: "Challenge from \(from) done!", points: challenge.bonus, big: true)
+        guard demoScreen == nil else { return }
+        Task {
+            try? await FamilyClient().finishChallenge(challenge.id)
+            await syncFamily()
+        }
+    }
+
+    /// After a sync on a kid's phone: pocket money a grown-up marked paid, and challenges.
+    func absorbFamilyNews(_ snapshot: FamilySnapshot) async {
+        for payout in snapshot.payouts ?? [] {
+            guard !data.payouts.contains(where: { FamilyClient.dayKey($0.weekStart) == payout.weekStart }),
+                  let week = FamilyClient.date(fromKey: payout.weekStart) else { continue }
+            data.payouts.append(Payout(weekStart: week, points: payout.points, amount: payout.amount,
+                                       paidAt: Date(timeIntervalSince1970: payout.at / 1000)))
+            kidCelebration = Celebration(emoji: "💰", title: String(format: "Pocket money paid: $%.2f!", payout.amount), points: 0, big: true)
+        }
+        // A bonus given while offline: let the grown-ups know now.
+        let today = FamilyClient.dayKey()
+        for challenge in snapshot.challenges ?? [] where challenge.to == snapshot.me && challenge.doneAt == nil && challenge.day == today {
+            if data.kidBonuses.contains(where: { $0.id == challenge.id }) { try? await FamilyClient().finishChallenge(challenge.id) }
+        }
+        checkChallenges()
+    }
+
+    var chestOpenedToday: Bool { data.chestDays.contains(FamilyClient.dayKey()) }
+
+    /// Opens today's mystery chest and adds the sticker to the book.
+    func openChest() {
+        guard !chestOpenedToday else { return }
+        let sticker = KidGame.nextSticker(owned: data.stickers)
+        data.stickers.append(sticker)
+        data.chestDays = Array((data.chestDays + [FamilyClient.dayKey()]).suffix(60))
+        kidCelebration = Celebration(emoji: sticker, title: "A new sticker for your book!", points: 0, big: true)
     }
 }

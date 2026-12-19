@@ -18,6 +18,8 @@ final class AppStore: ObservableObject {
     /// Cheers that arrived since the app was last open, to announce once.
     @Published var newCheers: [FamilyCheer] = []
     @Published var showFamily = false
+    /// Something for a kid's screen to celebrate with confetti. Not saved.
+    @Published var kidCelebration: Celebration?
     /// An adult's steps and active minutes today, from Apple Health, for the family board.
     @Published var todaySteps = 0
     @Published var todayActiveMinutes = 0
@@ -110,16 +112,22 @@ final class AppStore: ObservableObject {
         let tabs = ["today": 0, "program": 1, "food": 2, "progress": 3, "coach": 4]
         if let screen, let tab = tabs[screen] { selectedTab = tab }
         if screen == "equipment" { showEquipment = true }
-        if screen == "family" || screen == "kidfamily" {
+        if screen == "family" || screen == "kidfamily" || screen == "parentview" {
             if screen == "kidfamily" { data = DemoData.makeKid() }
             family = DemoData.family(me: data.mode == .kid ? "kid1" : "dad")
             data.familyLink = FamilyLink(memberID: family?.me ?? "", name: "Sam", avatar: "🧔")
-            if screen == "family" { showFamily = true } else { selectedTab = 3 }
+            if screen == "kidfamily" { selectedTab = 3 } else { showFamily = true }
         }
         if let screen, screen.hasPrefix("kid"), screen != "kidfamily" {
             data = DemoData.makeKid()
             let kidTabs = ["kid": 0, "kidplate": 1, "kidrewards": 2, "kidparty": 0]
             if screen == "kidparty" { data.kid.theme = KidTheme.ocean.rawValue }
+            if screen == "kid" {
+                // A challenge from a grown-up, and a space theme to show the moving background.
+                data.kid.theme = KidTheme.space.rawValue
+                family = DemoData.family(me: "kid1")
+                data.familyLink = FamilyLink(memberID: "kid1", name: "Alex", avatar: "🦊")
+            }
             selectedTab = kidTabs[screen] ?? 0
         }
         if screen == "travel" {

@@ -101,6 +101,18 @@ struct Payout: Codable, Hashable, Identifiable {
     var id: Date { weekStart }
 }
 
+/// Bonus points for finishing a challenge a grown-up set.
+struct KidBonus: Codable, Hashable, Identifiable {
+    /// The challenge's id on the family server.
+    var id: String
+    var day: Date
+    var title: String
+    var emoji: String
+    var points: Int
+    /// Who set it, e.g. "Dad".
+    var from: String
+}
+
 /// The game: quests, points, streaks, badges and pocket money.
 /// Points reward doing the habit and logging it honestly. Nothing here rewards eating less or weighing less.
 enum KidGame {
@@ -169,11 +181,51 @@ enum KidGame {
 
     static let maxPerDay = 21
 
-    static func points(on day: Date, data: AppData) -> Int {
+    /// Points from the day's quests alone.
+    static func questPoints(on day: Date, data: AppData) -> Int {
         let record = data.kidDays.first { Calendar.current.isDate($0.day, inSameDayAs: day) }
             ?? KidDay(day: Calendar.current.startOfDay(for: day))
         let plates = data.plates.filter { Calendar.current.isDate($0.date, inSameDayAs: day) }
         return quests(day: record, plates: plates, profile: data.kid).map(\.earned).reduce(0, +)
+    }
+
+    /// Bonus points from challenges finished that day.
+    static func bonusPoints(on day: Date, data: AppData) -> Int {
+        data.kidBonuses.filter { Calendar.current.isDate($0.day, inSameDayAs: day) }.map(\.points).reduce(0, +)
+    }
+
+    /// Everything earned that day: quests plus challenge bonuses.
+    static func points(on day: Date, data: AppData) -> Int {
+        questPoints(on: day, data: data) + bonusPoints(on: day, data: data)
+    }
+
+    /// A line a kid sees when they tap a quest: why it's worth doing, in their words.
+    static func tip(_ kind: Quest.Kind) -> String {
+        switch kind {
+        case .active: return "Moving makes your heart and muscles stronger. Running, dancing, swimming and bike rides all count."
+        case .steps: return "Every step counts: walking the dog, playing at lunch, taking the stairs."
+        case .plates: return "Snap every meal and snack, even treats. Being honest is what earns the point."
+        case .colour: return "Different colours have different goodies inside. How many colours can you eat today?"
+        case .water: return "Your brain is mostly water! A glass with each meal and one after playing keeps you sharp."
+        case .sleep: return "You grow while you sleep, and it's when your brain files away what you learned today."
+        case .outside: return "Fresh air and sunshine are good for your eyes, your mood and your sleep."
+        case .bonus: return "Finish any five quests today to grab the bonus."
+        }
+    }
+
+    /// The mystery chest opens once a day after this many quests are finished.
+    static let chestNeeds = 3
+
+    /// Every sticker there is to collect.
+    static let stickerBook = ["🦄", "🐉", "🦖", "🦈", "🐙", "🦋", "🐝", "🦜", "🐢", "🦔", "🦥", "🦦",
+                              "🚀", "🛸", "🪐", "🌙", "☄️", "🌋", "🏝️", "🌵", "🍄", "🌻", "🍀", "❄️",
+                              "🏰", "🎡", "🎢", "⛵️", "🚂", "🚁", "🏎️", "🛼", "🪁", "🎯", "🎨", "🥁",
+                              "🧩", "🔮", "💎", "🧲", "🔭", "🧪", "🏅", "🎖️", "👑", "🪄", "🌈", "⚡️"]
+
+    /// Picks a sticker for the chest: a new one while there are any left.
+    static func nextSticker(owned: [String]) -> String {
+        let missing = stickerBook.filter { !owned.contains($0) }
+        return (missing.isEmpty ? stickerBook : missing).randomElement() ?? "🌟"
     }
 
     /// Monday of the week containing `date`.
@@ -215,6 +267,7 @@ enum KidGame {
     static func totalPoints(data: AppData) -> Int {
         var days = Set(data.kidDays.map { Calendar.current.startOfDay(for: $0.day) })
         days.formUnion(data.plates.map { Calendar.current.startOfDay(for: $0.date) })
+        days.formUnion(data.kidBonuses.map { Calendar.current.startOfDay(for: $0.day) })
         return days.map { points(on: $0, data: data) }.reduce(0, +)
     }
 
@@ -233,7 +286,7 @@ enum KidGame {
 
     static func badges(data: AppData, now: Date = Date()) -> [Badge] {
         let calendar = Calendar.current
-        let dayPoints = Set(data.kidDays.map { calendar.startOfDay(for: $0.day) }).map { points(on: $0, data: data) }
+        let dayPoints = Set(data.kidDays.map { calendar.startOfDay(for: $0.day) }).map { questPoints(on: $0, data: data) }
         let bestSteps = data.kidDays.map(\.steps).max() ?? 0
         let rainbowDays = Dictionary(grouping: data.plates.filter(\.hasVegOrFruit)) { calendar.startOfDay(for: $0.date) }
             .values.filter { $0.count >= 3 }.count

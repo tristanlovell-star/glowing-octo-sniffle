@@ -10,6 +10,8 @@ struct FamilyView: View {
     @State private var sent: String?
     @State private var editingMe = false
     @State private var editingGoal = false
+    /// The kid whose progress a grown-up is looking at.
+    @State private var viewingKid: FamilyMember?
 
     private let reactions = ["👏", "💪", "🔥", "⭐️", "🎉", "👋"]
 
@@ -51,11 +53,17 @@ struct FamilyView: View {
                     }
                 }
             }
+            .navigationDestination(item: $viewingKid) { kid in
+                KidProgressView(member: kid)
+            }
             .sheet(isPresented: $editingMe) { EditFamilyProfileSheet().environmentObject(store) }
             .sheet(isPresented: $editingGoal) { FamilyGoalSheet().environmentObject(store) }
             .refreshable { await store.syncFamily() }
             .task { await store.syncFamily() }
-            .onAppear { store.newCheers = [] }
+            .onAppear {
+                store.newCheers = []
+                if store.demoScreen == "parentview" { viewingKid = store.family?.members.first { $0.id == "kid2" } }
+            }
             .confirmationDialog(cheering.map { "Send \($0.name) a cheer" } ?? "", isPresented: Binding(
                 get: { cheering != nil }, set: { if !$0 { cheering = nil } }), titleVisibility: .visible) {
                 ForEach(reactions, id: \.self) { emoji in
@@ -110,6 +118,11 @@ struct FamilyView: View {
             ForEach(family.members.sorted { rank($0, family, today) > rank($1, family, today) }) { member in
                 memberRow(member, day: family.days[member.id]?[today], isMe: member.id == family.me)
             }
+            if store.data.mode == .adult, family.members.contains(where: \.isKid) {
+                Text("Tap one of the kids to see their quests and pocket money, send a message or set a challenge.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             Text("Everyone is scored against their own goal for the day, so the board is fair for all ages.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -149,7 +162,10 @@ struct FamilyView: View {
     }
 
     private func memberRow(_ member: FamilyMember, day: FamilyDay?, isMe: Bool) -> some View {
-        HStack(spacing: 12) {
+        // Grown-ups can open a kid's row for the full picture.
+        let opens = store.data.mode == .adult && member.isKid
+        let summary = opens ? store.family?.kids?[member.id] : nil
+        return HStack(spacing: 12) {
             ZStack {
                 Circle().stroke(Color.green.opacity(0.18), lineWidth: 6)
                 Circle().trim(from: 0, to: Double(day?.score ?? 0) / 100)
@@ -171,6 +187,11 @@ struct FamilyView: View {
                 } else {
                     Text("Nothing yet today").font(.caption).foregroundStyle(.secondary)
                 }
+                if let summary {
+                    Text(String(format: "💰 $%.2f this week · level %d", summary.weekDollars, summary.level))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.purple)
+                }
             }
             Spacer(minLength: 0)
             Text("\(day?.score ?? 0)%").font(.headline.monospacedDigit()).foregroundStyle(day == nil ? Color.secondary : Color.primary)
@@ -186,9 +207,16 @@ struct FamilyView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Cheer \(member.name)")
             }
+            if opens {
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            }
         }
         .padding(12)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if opens { viewingKid = member }
+        }
     }
 
     private func send(_ emoji: String) {
@@ -224,7 +252,7 @@ struct JoinFamilyCard: View {
             if ServerConfig.url == nil {
                 Text("Family sharing isn't switched on in this build.").font(.subheadline).foregroundStyle(.secondary)
             } else {
-                Text("See how everyone's going today, send each other cheers, and take on a weekly quest together. Only activity is shared: steps, active minutes, points and streaks. Weight and food stay on your own phone.")
+                Text("See how everyone's going today, send each other cheers, and take on a weekly quest together. Only activity is shared: steps, active minutes, points and streaks. Weight and food stay on your own phone. On a kid's phone, their quests and pocket money are also shown to the grown-ups in the family.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 TextField("Your name", text: $name).textContentType(.givenName)

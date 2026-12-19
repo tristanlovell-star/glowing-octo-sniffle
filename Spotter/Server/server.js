@@ -242,6 +242,8 @@ function send(res, status, type, body, extra = {}) {
 // What's shared is deliberately limited to activity and encouragement: daily progress against
 // each person's own goal, steps, active minutes, kids' points, and cheers. No weight, body fat
 // or food detail ever comes here.
+// Kids' phones also send how their quests, points and pocket money are going. Only the grown-ups
+// in the family are given that; brothers and sisters don't see each other's.
 // ---------------------------------------------------------------------------------------------
 
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
@@ -251,7 +253,7 @@ const ANTHROPIC_URL = process.env.ANTHROPIC_URL || "https://api.anthropic.com/v1
 const AI_LIMIT = { adult: Number(process.env.AI_LIMIT_ADULT || 20), kid: Number(process.env.AI_LIMIT_KID || 5) };
 const ALLOWED_MODELS = new Set(["claude-opus-5-5"]);
 
-let db = { members: [], days: {}, cheers: [], usage: [], quest: null };
+let db = { members: [], days: {}, cheers: [], usage: [], quest: null, kids: {}, challenges: [], payouts: {} };
 try {
   db = { ...db, ...JSON.parse(fs.readFileSync(STORE, "utf8")) };
 } catch {
@@ -321,6 +323,90 @@ function spentThisMonth(memberId) {
 function number(value, min, max) {
   const n = Number(value);
   return Number.isFinite(n) ? Math.min(Math.max(Math.round(n), min), max) : 0;
+}
+
+function fraction(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.round(Math.min(Math.max(n, 0), 1) * 100) / 100 : 0;
+}
+
+function money(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.round(Math.min(Math.max(n, 0), 1000) * 100) / 100 : 0;
+}
+
+function adults() {
+  return db.members.filter((m) => m.role === "adult");
+}
+
+/** What a kid's phone says about how their game is going, tidied up before it's kept. */
+function kidSummary(body, previous) {
+  const quests = (Array.isArray(body.quests) ? body.quests : []).slice(0, 12).map((q) => ({
+    id: clean(q && q.id, 20), title: clean(q && q.title, 40), emoji: clean(q && q.emoji, 8), detail: clean(q && q.detail, 80),
+    earned: number(q && q.earned, 0, 100), points: number(q && q.points, 0, 100), progress: fraction(q && q.progress),
+  }));
+  const badges = (Array.isArray(body.badges) ? body.badges : []).slice(0, 40).map((b) => ({
+    id: clean(b && b.id, 20), emoji: clean(b && b.emoji, 8), title: clean(b && b.title, 40), earned: Boolean(b && b.earned),
+  }));
+  const goals = body.goals || {};
+  const sleep = Number(body.sleepHours);
+  return {
+    day: validDay(body.day) ? body.day : new Date().toISOString().slice(0, 10),
+    quests, badges,
+    pointsToday: number(body.pointsToday, 0, 1000),
+    bonusToday: number(body.bonusToday, 0, 100),
+    weekStart: validDay(body.weekStart) ? body.weekStart : "",
+    weekPoints: number(body.weekPoints, 0, 10000),
+    weekDollars: money(body.weekDollars),
+    weekDays: (Array.isArray(body.weekDays) ? body.weekDays : []).slice(0, 7).map((n) => number(n, 0, 1000)),
+    capDollars: money(body.capDollars),
+    dollarsPer100: money(body.dollarsPer100),
+    lastWeekStart: validDay(body.lastWeekStart) ? body.lastWeekStart : "",
+    lastWeekPoints: number(body.lastWeekPoints, 0, 10000),
+    lastWeekDollars: money(body.lastWeekDollars),
+    lastWeekPaid: Boolean(body.lastWeekPaid),
+    level: number(body.level, 1, 100000),
+    levelInto: number(body.levelInto, 0, 100000),
+    levelSize: number(body.levelSize, 1, 100000),
+    totalPoints: number(body.totalPoints, 0, 10000000),
+    streak: number(body.streak, 0, 10000),
+    stickers: number(body.stickers, 0, 10000),
+    hasWatch: Boolean(body.hasWatch),
+    sleepHours: Number.isFinite(sleep) && sleep > 0 ? Math.round(Math.min(sleep, 24) * 10) / 10 : null,
+    water: number(body.water, 0, 100),
+    goals: {
+      steps: number(goals.steps, 0, 200000), activeMinutes: number(goals.activeMinutes, 0, 1440),
+      sleepHours: Number.isFinite(Number(goals.sleepHours)) ? Math.round(Math.min(Math.max(Number(goals.sleepHours), 0), 24) * 10) / 10 : 0,
+      water: number(goals.water, 0, 100),
+    },
+    // Wins the grown-ups have already been told about today, so each is announced once.
+    told: previous && previous.day === body.day && Array.isArray(previous.told) ? previous.told : [],
+    updatedAt: Date.now(),
+  };
+}
+
+/** Tells the grown-ups when a kid hits one of the day's big wins, once each. */
+function announceWins(kid, summary) {
+  const done = new Set(summary.quests.filter((q) => q.points > 0 && q.earned >= q.points).map((q) => q.id));
+  const wins = [];
+  if (done.has("active")) wins.push(["active", "🏃", `${kid.name} hit their active minutes goal`]);
+  if (done.has("steps")) wins.push(["steps", "👟", `${kid.name} reached their steps goal`]);
+  if (summary.quests.length > 0 && done.size === summary.quests.length) wins.push(["perfect", "🏆", `${kid.name} finished every quest today`]);
+  if (summary.level > 1) wins.push([`level${summary.level}`, "🚀", `${kid.name} reached level ${summary.level}`]);
+  for (const [id, emoji, text] of wins) {
+    if (summary.told.includes(id)) continue;
+    summary.told.push(id);
+    // A level that was reached before the grown-ups could be told isn't news.
+    if (id.startsWith("level") && !summary.levelIsNew) continue;
+    for (const adult of adults()) push(adult, `${emoji} ${text}`, "Open Spotter to send a cheer.");
+  }
+}
+
+/** Challenges from the last few weeks; older ones are dropped. */
+function recentChallenges() {
+  const since = new Date(Date.now() - 21 * 86400000).toISOString().slice(0, 10);
+  db.challenges = db.challenges.filter((c) => c.day >= since && db.members.some((m) => m.id === c.to)).slice(-200);
+  return db.challenges;
 }
 
 /** Average walking stride across a family of adults and kids, in km per step. */
@@ -454,6 +540,23 @@ async function handleApi(req, res, url, ip) {
     db.members = db.members.filter((m) => m.id !== me.id);
     delete db.days[me.id];
     db.cheers = db.cheers.filter((c) => c.from !== me.id && c.to !== me.id);
+    delete db.kids[me.id];
+    delete db.payouts[me.id];
+    db.challenges = db.challenges.filter((c) => c.to !== me.id);
+    save();
+    return json(res, 200, { ok: true });
+  }
+
+  // A kid's phone reports how their quests, points and pocket money are going.
+  if (route === "PUT /api/kid") {
+    if (me.role !== "kid") return fail(res, 403, "Only a kid's phone sends this.");
+    const body = JSON.parse(await readBody(req, 32768) || "{}");
+    const previous = db.kids[me.id];
+    const summary = kidSummary(body, previous);
+    summary.levelIsNew = Boolean(previous && summary.level > previous.level);
+    announceWins(me, summary);
+    delete summary.levelIsNew;
+    db.kids[me.id] = summary;
     save();
     return json(res, 200, { ok: true });
   }
@@ -485,7 +588,84 @@ async function handleApi(req, res, url, ip) {
       days[m.id] = Object.fromEntries(Object.entries(db.days[m.id] || {}).filter(([day]) => day >= since));
     }
     save();
-    return json(res, 200, { me: me.id, members: db.members.map(publicMember), days, cheers: db.cheers.slice(-60), quest: questProgress() });
+    const out = { me: me.id, members: db.members.map(publicMember), days, cheers: db.cheers.slice(-60), quest: questProgress() };
+    if (me.role === "adult") {
+      // Grown-ups see how each kid's game is going; kids only ever see their own challenges and pay.
+      out.kids = Object.fromEntries(db.members.filter((m) => m.role === "kid" && db.kids[m.id]).map((m) => {
+        const { told, ...summary } = db.kids[m.id];
+        const paid = (db.payouts[m.id] || []).some((p) => p.weekStart === summary.lastWeekStart);
+        return [m.id, { ...summary, lastWeekPaid: summary.lastWeekPaid || paid }];
+      }));
+      out.challenges = recentChallenges();
+    } else {
+      out.challenges = recentChallenges().filter((c) => c.to === me.id);
+      out.payouts = (db.payouts[me.id] || []).slice(-12);
+    }
+    return json(res, 200, out);
+  }
+
+  // A grown-up sets a kid a challenge for the day, with bonus points for doing it.
+  if (route === "POST /api/challenges") {
+    if (me.role !== "adult") return fail(res, 403, "A grown-up sets challenges.");
+    const body = JSON.parse(await readBody(req, 8192) || "{}");
+    const to = db.members.find((m) => m.id === body.to && m.role === "kid");
+    if (!to) return fail(res, 400, "Pick one of the kids.");
+    const title = clean(body.title, 60);
+    if (!title) return fail(res, 400, "A challenge needs a name.");
+    const kind = ["steps", "active", "points", "custom"].includes(body.kind) ? body.kind : "custom";
+    const day = validDay(body.day) ? body.day : new Date().toISOString().slice(0, 10);
+    if (recentChallenges().filter((c) => c.to === to.id && c.day === day).length >= 3) {
+      return fail(res, 400, `${to.name} already has three challenges for that day.`);
+    }
+    const challenge = {
+      id: crypto.randomUUID(), from: me.id, to: to.id, title, emoji: clean(body.emoji, 8) || "🎯", kind,
+      target: kind === "custom" ? 0 : number(body.target, 1, 200000), bonus: number(body.bonus, 1, 5) || 1,
+      day, createdAt: Date.now(), doneAt: null,
+    };
+    db.challenges.push(challenge);
+    save();
+    push(to, `${challenge.emoji} ${me.name} set you a challenge!`, `${title} — worth ${challenge.bonus} bonus point${challenge.bonus === 1 ? "" : "s"}.`);
+    return json(res, 200, { challenge });
+  }
+
+  const challengeMatch = url.pathname.match(/^\/api\/challenges\/([0-9a-f-]{36})(\/done)?$/);
+  if (challengeMatch) {
+    const challenge = recentChallenges().find((c) => c.id === challengeMatch[1]);
+    if (!challenge) return fail(res, 404, "That challenge has gone.");
+    if (req.method === "POST" && challengeMatch[2]) {
+      if (challenge.to !== me.id) return fail(res, 403, "That's someone else's challenge.");
+      if (!challenge.doneAt) {
+        challenge.doneAt = Date.now();
+        save();
+        for (const adult of adults()) push(adult, `${challenge.emoji} ${me.name} did it!`, `"${challenge.title}" is done. Send a cheer!`);
+      }
+      return json(res, 200, { challenge });
+    }
+    if (req.method === "DELETE" && !challengeMatch[2]) {
+      if (me.role !== "adult") return fail(res, 403, "A grown-up sets challenges.");
+      db.challenges = db.challenges.filter((c) => c.id !== challenge.id);
+      save();
+      return json(res, 200, { ok: true });
+    }
+  }
+
+  // A grown-up records that a week's pocket money has been paid; it then shows on the kid's phone.
+  const paidMatch = url.pathname.match(/^\/api\/kids\/([0-9a-f-]{36})\/paid$/);
+  if (req.method === "POST" && paidMatch) {
+    if (me.role !== "adult") return fail(res, 403, "Grown-ups only.");
+    const kid = db.members.find((m) => m.id === paidMatch[1] && m.role === "kid");
+    if (!kid) return fail(res, 404, "Not found");
+    const body = JSON.parse(await readBody(req, 8192) || "{}");
+    if (!validDay(body.weekStart)) return fail(res, 400, "Which week?");
+    const list = (db.payouts[kid.id] = db.payouts[kid.id] || []);
+    if (!list.some((p) => p.weekStart === body.weekStart)) {
+      const payout = { weekStart: body.weekStart, points: number(body.points, 0, 10000), amount: money(body.amount), at: Date.now(), by: me.id };
+      list.push(payout);
+      db.payouts[kid.id] = list.slice(-60);
+      save();
+      push(kid, "💰 Pocket money paid!", `${me.name} paid $${payout.amount.toFixed(2)} for ${payout.points} points. Nice work.`);
+    }
+    return json(res, 200, { ok: true });
   }
 
   if (route === "PUT /api/quest") {

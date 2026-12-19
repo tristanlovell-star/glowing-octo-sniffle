@@ -300,6 +300,11 @@ struct AppData: Codable {
     var plates: [PlateCheck] = []
     var rewards = RewardSettings()
     var payouts: [Payout] = []
+    /// Bonus points for challenges a grown-up set.
+    var kidBonuses: [KidBonus] = []
+    /// Stickers collected from the daily mystery chest, and the days it has been opened.
+    var stickers: [String] = []
+    var chestDays: [String] = []
     /// Set once this phone has joined the family server.
     var familyLink: FamilyLink?
 
@@ -330,6 +335,9 @@ struct AppData: Codable {
         plates = try c.decodeIfPresent([PlateCheck].self, forKey: .plates) ?? []
         rewards = try c.decodeIfPresent(RewardSettings.self, forKey: .rewards) ?? RewardSettings()
         payouts = try c.decodeIfPresent([Payout].self, forKey: .payouts) ?? []
+        kidBonuses = try c.decodeIfPresent([KidBonus].self, forKey: .kidBonuses) ?? []
+        stickers = try c.decodeIfPresent([String].self, forKey: .stickers) ?? []
+        chestDays = try c.decodeIfPresent([String].self, forKey: .chestDays) ?? []
         familyLink = try c.decodeIfPresent(FamilyLink.self, forKey: .familyLink)
     }
 }

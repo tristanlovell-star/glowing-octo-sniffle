@@ -24,6 +24,21 @@ enum DemoData {
             days[person.0] = mine
         }
         let now = Date().timeIntervalSince1970 * 1000
+        // What the kids' phones share with the grown-ups: one having a middling day, one flying.
+        var alex = makeKid()
+        alex.stickers = ["🦄", "🚀", "🐙"]
+        let first = KidGame.summary(data: alex)
+        var charlieData = makeKid()
+        charlieData.kid = KidProfile(name: "Charlie", age: 8, avatar: "🦖", parentPIN: "1234")
+        if let index = charlieData.kidDays.firstIndex(where: { Calendar.current.isDateInToday($0.day) }) {
+            charlieData.kidDays[index].steps = 8_800
+            charlieData.kidDays[index].activeMinutes = 52
+            charlieData.kidDays[index].water = 4
+            charlieData.kidDays[index].playedOutside = true
+        }
+        charlieData.stickers = ["🦖", "🪐", "🏎️", "🌋", "🧲"]
+        let second = KidGame.summary(data: charlieData)
+        let today = FamilyClient.dayKey()
         return FamilySnapshot(
             me: me,
             members: people.map { FamilyMember(id: $0.0, name: $0.1, role: $0.2, avatar: $0.3, lastSeen: now) },
@@ -35,7 +50,17 @@ enum DemoData {
             ],
             quest: FamilyGoal(id: "q", title: "Walk to Grandma's in Townsville", km: 1350, emoji: "👵",
                               startDay: FamilyClient.dayKey(Date().addingTimeInterval(-16 * 86400)), steps: 742_000, kmDone: 519.4,
-                              completedAt: nil, byMember: ["dad": 201_000, "mum": 172_000, "kid1": 168_000, "kid2": 201_000]))
+                              completedAt: nil, byMember: ["dad": 201_000, "mum": 172_000, "kid1": 168_000, "kid2": 201_000]),
+            kids: me == "dad" || me == "mum" ? ["kid1": first, "kid2": second] : nil,
+            challenges: [
+                FamilyChallenge(id: "c1", from: "dad", to: "kid2", title: "60 active minutes today", emoji: "🏃", kind: "active",
+                                target: 60, bonus: 2, day: today, createdAt: now - 7_200_000, doneAt: nil),
+                FamilyChallenge(id: "c2", from: "mum", to: "kid2", title: "Ride your bike to the park", emoji: "🚲", kind: "custom",
+                                target: 0, bonus: 2, day: FamilyClient.dayKey(Date().addingTimeInterval(-86400)),
+                                createdAt: now - 90_000_000, doneAt: now - 80_000_000),
+                FamilyChallenge(id: "c3", from: "dad", to: "kid1", title: "8,000 steps today", emoji: "👟", kind: "steps",
+                                target: 8_000, bonus: 2, day: today, createdAt: now - 3_600_000, doneAt: nil),
+            ].filter { me == "dad" || me == "mum" || $0.to == me })
     }
 
     /// A kid a couple of weeks into using the app.
