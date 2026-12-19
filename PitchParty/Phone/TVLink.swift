@@ -89,8 +89,12 @@ final class TVLink {
             case .failed, .cancelled:
                 self.restartSoon()
             case .waiting:
-                // The TV app has gone away; look again rather than wait forever.
-                self.restartSoon()
+                // The TV app may have gone away. Give it a few seconds, then look again.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self, weak connection] in
+                    guard let self, let connection, self.connection === connection else { return }
+                    if case .ready = connection.state { return }
+                    self.restartSoon()
+                }
             default:
                 break
             }

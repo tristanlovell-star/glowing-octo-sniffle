@@ -21,6 +21,30 @@ final class MicEngine {
         }
     }
 
+    private var observers: [NSObjectProtocol] = []
+
+    init() {
+        // A phone call, Siri or plugging in headphones stops the engine. Start it again afterwards.
+        let center = NotificationCenter.default
+        observers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+            self?.restart()
+        })
+        observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+            let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            if raw == AVAudioSession.InterruptionType.ended.rawValue { self?.restart() }
+        })
+    }
+
+    deinit { observers.forEach(NotificationCenter.default.removeObserver) }
+
+    private func restart() {
+        guard running else { return }
+        engine.inputNode.removeTap(onBus: 0)
+        engine.stop()
+        running = false
+        try? start()
+    }
+
     func start() throws {
         guard !running else { return }
         let session = AVAudioSession.sharedInstance()

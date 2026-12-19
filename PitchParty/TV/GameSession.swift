@@ -40,6 +40,8 @@ final class GameSession: ObservableObject {
     private var clock = SongClock()
     private var link: CADisplayLink?
     private var lastTick = 0.0
+    /// When the audio last reported that it was playing.
+    private var lastReading = 0.0
 
     var nowPlaying: String? { audio.nowPlaying }
 
@@ -66,6 +68,7 @@ final class GameSession: ObservableObject {
                     return
                 }
                 phase = .playing
+                lastReading = hostNow()
                 let link = CADisplayLink(target: self, selector: #selector(tick))
                 link.add(to: .main, forMode: .common)
                 self.link = link
@@ -86,13 +89,31 @@ final class GameSession: ObservableObject {
     var endTime: TimeInterval { chart.lastNoteTime + 3 }
 
     @objc private func tick() {
-        clock.update(audio.reading())
+        let reading = audio.reading()
+        clock.update(reading)
         let host = hostNow()
+        if reading != nil { lastReading = host }
         if host - lastTick > 1 {
             lastTick = host
             onTick?()
         }
-        if phase == .playing, clock.started, now > endTime { finish() }
+        guard phase == .playing else { return }
+        if !clock.started {
+            if host - lastReading > 12 {
+                stop()
+                phase = .failed("The song didn't start playing.")
+            }
+        } else if now > endTime {
+            finish()
+        } else if host - lastReading > 1.5 {
+            // The music stopped by itself: the end of the track, or something else paused it.
+            if now > chart.lastNoteTime {
+                finish()
+            } else {
+                audio.pause()
+                phase = .paused
+            }
+        }
     }
 
     func addPitch(playerID: String, host: Double, midi: Float?) {
@@ -109,6 +130,7 @@ final class GameSession: ObservableObject {
             phase = .paused
         case .paused:
             audio.resume()
+            lastReading = hostNow()
             phase = .playing
         default:
             break

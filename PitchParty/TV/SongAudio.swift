@@ -49,7 +49,7 @@ final class SynthAudio: SongAudio {
         let chart = self.chart
         let sampleRate = 44_100.0
         let samples = await Task.detached(priority: .userInitiated) {
-            GuideSynth.render(chart: chart, sampleRate: sampleRate)
+            GuideSynth.render(chart: chart, sampleRate: sampleRate, tail: 5)
         }.value
         guard let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1),
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)),
