@@ -37,7 +37,7 @@ jobs:
 
   build:
     runs-on: ${{ inputs.runner || 'macos-15-intel' }}
-    timeout-minutes: 30
+    timeout-minutes: 40
     defaults:
       run:
         working-directory: PitchParty
@@ -60,6 +60,7 @@ jobs:
             -scheme PitchPartyTV \
             -configuration Debug \
             -destination 'generic/platform=tvOS Simulator' \
+            -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             | tee build-tv.log | grep -E "error:|warning: .*(deprecated|unavailable)|BUILD (SUCCEEDED|FAILED)|\*\* " || true
           grep -q "BUILD SUCCEEDED" build-tv.log
@@ -73,9 +74,58 @@ jobs:
             -scheme PitchParty \
             -configuration Debug \
             -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             | tee build-phone.log | grep -E "error:|warning: .*(deprecated|unavailable)|BUILD (SUCCEEDED|FAILED)|\*\* " || true
           grep -q "BUILD SUCCEEDED" build-phone.log
+
+      # Only when the commit message asks for it: runs both apps in the simulator
+      # in demo mode and saves pictures of each screen.
+      - name: Take screenshots
+        if: contains(github.event.head_commit.message, '[screenshots]')
+        run: |
+          mkdir -p shots
+          shoot() {  # platform-name-pattern, app path, picture name, launch arguments...
+            local pattern="$1" app="$2" name="$3"; shift 3
+            local udid
+            udid=$(xcrun simctl list devices available | grep -E "$pattern" | head -1 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}')
+            if [ -z "$udid" ]; then echo "::warning::No simulator matching $pattern"; xcrun simctl list devices available; return 0; fi
+            xcrun simctl bootstatus "$udid" -b > /dev/null
+            xcrun simctl privacy "$udid" grant microphone com.tristanlovell.pitchparty 2>/dev/null || true
+            xcrun simctl install "$udid" "$app"
+            xcrun simctl terminate "$udid" com.tristanlovell.pitchparty 2>/dev/null || true
+            xcrun simctl launch "$udid" com.tristanlovell.pitchparty "$@"
+            sleep 12
+            xcrun simctl io "$udid" screenshot "shots/$name.png"
+            xcrun simctl terminate "$udid" com.tristanlovell.pitchparty || true
+          }
+          TV=build/Build/Products/Debug-appletvsimulator/PitchPartyTV.app
+          PHONE=build/Build/Products/Debug-iphonesimulator/PitchParty.app
+          shoot "Apple TV" "$TV" tv-lobby -PitchPartyDemo lobby
+          shoot "Apple TV" "$TV" tv-sing -PitchPartyDemo sing
+          shoot "Apple TV" "$TV" tv-results -PitchPartyDemo results
+          shoot "iPhone 1[0-9] \(" "$PHONE" phone-mic
+          ls -la shots
+
+      - name: Upload screenshots
+        if: contains(github.event.head_commit.message, '[screenshots]')
+        uses: actions/upload-artifact@v4
+        with:
+          name: pitchparty-screenshots
+          path: PitchParty/shots
+          if-no-files-found: ignore
+
+      # Small copies in the log, so they can be read back without downloading the artifact.
+      - name: Print screenshots
+        if: contains(github.event.head_commit.message, '[screenshots]')
+        run: |
+          for f in shots/*.png; do
+            [ -f "$f" ] || continue
+            sips -Z 1280 -s format jpeg -s formatOptions 70 "$f" --out "${f%.png}.jpg" > /dev/null
+            echo "=====BEGIN $(basename "${f%.png}.jpg")"
+            base64 -i "${f%.png}.jpg"
+            echo "=====END"
+          done
 
       - name: Upload build logs
         if: failure()

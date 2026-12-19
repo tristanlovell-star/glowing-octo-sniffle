@@ -4,3 +4,5 @@ TV/Info.plist
 Phone/Info.plist
 .build/
 build-*.log
+build/
+shots/

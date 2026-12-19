@@ -35,7 +35,9 @@ final class MicEngine {
         })
     }
 
-    deinit { observers.forEach(NotificationCenter.default.removeObserver) }
+    deinit {
+        for observer in observers { NotificationCenter.default.removeObserver(observer) }
+    }
 
     private func restart() {
         guard running else { return }

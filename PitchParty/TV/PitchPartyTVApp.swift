@@ -54,6 +54,57 @@ final class AppModel: ObservableObject {
         }
         server.onPlayersChanged = { [weak self] in self?.sendStatus() }
         server.start()
+        if let demo = UserDefaults.standard.string(forKey: "PitchPartyDemo") { startDemo(demo) }
+    }
+
+    // MARK: - Demo mode
+
+    private var demoTimer: Timer?
+
+    /// Launching with `-PitchPartyDemo lobby|sing|results` fills the app with
+    /// pretend singers, so screenshots can be taken without phones or sound.
+    private func startDemo(_ mode: String) {
+        let singers = ["Alex", "Sam"].map { server.addDemoPlayer(name: $0) }
+        guard let song = library.builtIn.first(where: { $0.chart.title.contains("Jingle") }) ?? library.builtIn.first else { return }
+        switch mode {
+        case "sing":
+            sing(song.chart, source: .demo(startAt: 7))
+        case "results":
+            screen = .results(Results(chart: song.chart, source: .synth, players: [
+                PlayerResult(player: singers[0], score: 8640),
+                PlayerResult(player: singers[1], score: 6120),
+            ]))
+        default:
+            break
+        }
+        let timer = Timer(timeInterval: 1.0 / 45, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            let host = hostNow()
+            guard case let .sing(session) = self.screen else {
+                // In the lobby: wobble the meters as if both were humming.
+                for (i, singer) in singers.enumerated() {
+                    self.server.setDemoLive(singer.id, midi: 57 + Float(i) * 7, level: 0.08 + 0.05 * Float(sin(host * 3 + Double(i))))
+                }
+                return
+            }
+            let notes = session.chart.allNotes
+            for (i, singer) in singers.enumerated() {
+                var midi: Float?
+                if let index = session.keepers[singer.id]?.noteIndex(at: session.now) {
+                    let target = Float(notes[index].pitch)
+                    if i == 0 {
+                        // Mostly right, an octave down, with the odd wrong note.
+                        midi = index % 7 == 3 ? target - 9 : target - 12 + 0.2 * Float(sin(host * 9))
+                    } else if index % 5 != 1 {
+                        // Often flat, and sometimes not singing at all.
+                        midi = index % 3 == 0 ? target - 4 : target
+                    }
+                }
+                session.addPitch(playerID: singer.id, host: host, midi: midi)
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        demoTimer = timer
     }
 
     func sing(_ chart: Chart, source: AudioSource) {

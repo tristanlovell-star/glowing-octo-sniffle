@@ -200,6 +200,17 @@ final class PhoneServer: ObservableObject {
         if players.count != before { onPlayersChanged?() }
     }
 
+    /// Adds a pretend singer, for the demo mode that makes the screenshots.
+    func addDemoPlayer(name: String) -> Player {
+        let player = Player(id: "demo-\(players.count)", name: name, slot: players.count, connected: true)
+        players.append(player)
+        return player
+    }
+
+    func setDemoLive(_ playerID: String, midi: Float?, level: Float) {
+        live[playerID] = Live(midi: midi, level: level, at: hostNow())
+    }
+
     func send(_ status: GameStatus, to playerID: String) {
         for link in links where link.playerID == playerID { send(.status(status), on: link) }
     }

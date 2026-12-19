@@ -1,8 +1,11 @@
 import Foundation
 import QuartzCore
 
-enum AudioSource: String {
-    case appleMusic, synth
+enum AudioSource: Equatable {
+    case appleMusic
+    case synth
+    /// Silent, starting part-way through: for the demo mode that makes the screenshots.
+    case demo(startAt: TimeInterval)
 }
 
 /// One play-through of a song: the audio, the clock and everyone's score.
@@ -52,7 +55,11 @@ final class GameSession: ObservableObject {
         self.source = source
         self.difficulty = difficulty
         offset = UserDefaults.standard.double(forKey: Self.offsetKey(chart))
-        audio = source == .synth ? SynthAudio(chart: chart) : AppleMusicAudio(chart: chart)
+        switch source {
+        case .appleMusic: audio = AppleMusicAudio(chart: chart)
+        case .synth: audio = SynthAudio(chart: chart)
+        case let .demo(startAt): audio = SilentAudio(startAt: startAt)
+        }
         var starts = [0]
         for line in chart.lines { starts.append(starts[starts.count - 1] + line.notes.count) }
         lineStarts = starts

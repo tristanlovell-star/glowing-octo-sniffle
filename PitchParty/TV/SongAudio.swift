@@ -128,6 +128,36 @@ final class AppleMusicAudio: SongAudio {
     func stop() { player.stop() }
 }
 
+/// No sound, just a running clock. Used by the demo mode that makes the screenshots.
+final class SilentAudio: SongAudio {
+    private var startHost: Double?
+    private var pausedAt: TimeInterval?
+    private let startAt: TimeInterval
+
+    var nowPlaying: String? { nil }
+
+    init(startAt: TimeInterval) { self.startAt = startAt }
+
+    func start() async throws { startHost = hostNow() - startAt }
+
+    func reading() -> (position: TimeInterval, host: Double)? {
+        guard let startHost, pausedAt == nil else { return nil }
+        let host = hostNow()
+        return (host - startHost, host)
+    }
+
+    func pause() {
+        if let startHost { pausedAt = hostNow() - startHost }
+    }
+
+    func resume() {
+        if let pausedAt { startHost = hostNow() - pausedAt }
+        pausedAt = nil
+    }
+
+    func stop() { startHost = nil }
+}
+
 /// Turns the audio's occasional position reports into a smooth clock for drawing and scoring.
 struct SongClock {
     private var anchorPosition: TimeInterval = 0
