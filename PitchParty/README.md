@@ -4,6 +4,8 @@ A karaoke game for Apple TV where the singing is scored. The lyrics and the
 notes scroll across the TV, each singer holds an iPhone as their microphone,
 and the closer you are to the tune, the more points you get.
 
+![The singing screen: note bars with two singers' voices drawn over them, lyrics underneath and both scores](Docs/tv-sing.jpg)
+
 There are two apps, built from this one folder:
 
 | App | Runs on | Does |
@@ -12,6 +14,12 @@ There are two apps, built from this one folder:
 | **Pitch Party** (mic) | iPhone, iOS 17+ | Listens to your voice, works out the note and sends it to the TV |
 
 ## How to play
+
+| Apple TV | iPhone |
+| --- | --- |
+| ![Song list with two singers joined](Docs/tv-lobby.jpg) ![Final scores](Docs/tv-results.jpg) | ![The microphone screen](Docs/phone-mic.jpg) |
+
+(Pictures are from the simulator, with pretend singers.)
 
 1. Open Pitch Party on the Apple TV.
 2. Open Pitch Party on each iPhone, on the same Wi-Fi. Allow the microphone

@@ -5,8 +5,11 @@ struct LobbyView: View {
     @EnvironmentObject var server: PhoneServer
     @EnvironmentObject var library: SongLibrary
     @State private var choosing: SongEntry?
+    @Namespace private var focusSpace
 
     var body: some View {
+        // Start with the first song selected, not the difficulty button.
+        let firstSong = (library.imported.first ?? library.builtIn.first)?.id
         HStack(alignment: .top, spacing: 60) {
             VStack(alignment: .leading, spacing: 30) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -36,11 +39,13 @@ struct LobbyView: View {
                             SectionTitle("From your iPhone")
                             ForEach(library.imported) { song in
                                 SongRow(song: song, badge: "Apple Music") { choosing = song }
+                                    .prefersDefaultFocus(song.id == firstSong, in: focusSpace)
                             }
                             SectionTitle("Built in")
                         }
                         ForEach(library.builtIn) { song in
                             SongRow(song: song, badge: nil) { model.sing(song.chart, source: .synth) }
+                                .prefersDefaultFocus(song.id == firstSong, in: focusSpace)
                         }
                         if library.imported.isEmpty {
                             Text("To sing real songs from Apple Music, add song charts in the Pitch Party app on your iPhone. They appear here when the phone connects.")
@@ -55,6 +60,7 @@ struct LobbyView: View {
             }
         }
         .padding(.top, 20)
+        .focusScope(focusSpace)
         .confirmationDialog(choosing?.chart.title ?? "", isPresented: Binding(get: { choosing != nil }, set: { if !$0 { choosing = nil } }), titleVisibility: .visible) {
             if let song = choosing {
                 Button("Sing with Apple Music") { model.sing(song.chart, source: .appleMusic) }
