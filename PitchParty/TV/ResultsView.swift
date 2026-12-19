@@ -1,0 +1,83 @@
+import SwiftUI
+
+struct ResultsView: View {
+    @EnvironmentObject var model: AppModel
+    let results: Results
+
+    var body: some View {
+        VStack(spacing: 36) {
+            VStack(spacing: 6) {
+                Text(results.chart.title)
+                    .font(.system(size: 60, weight: .heavy, design: .rounded))
+                Text(results.chart.artist)
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+            }
+            if results.players.isEmpty {
+                Text("Nobody was singing. Open Pitch Party on an iPhone to join in.")
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+            } else {
+                VStack(spacing: 18) {
+                    ForEach(Array(results.players.enumerated()), id: \.element.id) { index, result in
+                        ResultRow(result: result, winner: index == 0 && results.players.count > 1)
+                    }
+                }
+                .frame(width: 1100)
+            }
+            HStack(spacing: 40) {
+                Button {
+                    model.sing(results.chart, source: results.source)
+                } label: {
+                    Label("Sing it again", systemImage: "arrow.counterclockwise")
+                }
+                Button {
+                    model.backToLobby()
+                } label: {
+                    Label("Pick another song", systemImage: "music.note.list")
+                }
+            }
+            .padding(.top, 10)
+        }
+        .onExitCommand { model.backToLobby() }
+    }
+}
+
+private struct ResultRow: View {
+    let result: PlayerResult
+    let winner: Bool
+
+    var body: some View {
+        let color = PlayerStyle.color(result.player.slot)
+        HStack(spacing: 24) {
+            Image(systemName: winner ? "crown.fill" : "mic.fill")
+                .font(.title2)
+                .foregroundStyle(winner ? PlayerStyle.gold : .white)
+                .frame(width: 70, height: 70)
+                .background(color, in: Circle())
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text(result.player.name)
+                        .font(.title3.bold())
+                    Text(ScoreKeeper.title(forScore: result.score))
+                        .font(.headline)
+                        .foregroundStyle(.secondary)
+                }
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(.white.opacity(0.12))
+                        Capsule().fill(color)
+                            .frame(width: max(14, geo.size.width * CGFloat(result.score) / CGFloat(ScoreKeeper.maxScore)))
+                    }
+                }
+                .frame(height: 14)
+            }
+            Text("\(result.score)")
+                .font(.system(size: 54, weight: .heavy, design: .rounded).monospacedDigit())
+                .frame(width: 220, alignment: .trailing)
+        }
+        .padding(.horizontal, 28)
+        .padding(.vertical, 18)
+        .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 24))
+    }
+}

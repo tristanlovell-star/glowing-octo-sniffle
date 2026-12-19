@@ -1,0 +1,65 @@
+#TITLE:Jingle Bells
+#ARTIST:James Lord Pierpont
+#LANGUAGE:English
+#AUDIO:SYNTH
+#BPM:120
+#GAP:2500
+: 0 3 4 Jin
+: 4 3 4 gle
+: 8 7 4  bells
+: 16 3 4  jin
+: 20 3 4 gle
+: 24 7 4  bells
+- 32
+: 32 3 4 Jin
+: 36 3 7 gle
+: 40 5 0  all
+: 46 2 2  the
+* 48 15 4  way
+- 64
+: 64 3 5 Oh
+: 68 3 5  what
+: 72 5 5  fun
+: 78 2 5  it
+: 80 3 5  is
+: 84 3 4  to
+: 88 3 4  ride
+- 92
+: 92 2 4 In
+: 94 2 4  a
+: 96 3 4  one
+: 100 3 2 horse
+: 104 3 2  o
+: 108 3 4 pen
+: 112 7 2  sleigh
+* 120 7 7  hey
+- 128
+: 128 3 4 Jin
+: 132 3 4 gle
+: 136 7 4  bells
+: 144 3 4  jin
+: 148 3 4 gle
+: 152 7 4  bells
+- 160
+: 160 3 4 Jin
+: 164 3 7 gle
+: 168 5 0  all
+: 174 2 2  the
+* 176 15 4  way
+- 192
+: 192 3 5 Oh
+: 196 3 5  what
+: 200 5 5  fun
+: 206 2 5  it
+: 208 3 5  is
+: 212 3 4  to
+: 216 3 4  ride
+- 220
+: 220 2 4 In
+: 222 2 4  a
+: 224 3 7  one
+: 228 3 7 horse
+: 232 3 5  o
+: 236 3 2 pen
+* 240 15 0  sleigh
+E

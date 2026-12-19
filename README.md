@@ -2,7 +2,8 @@
 
 > This repo also holds two other apps, each in its own folder with its own README:
 > [Spend Pace](SpendPace/README.md), an iPhone widget that tracks the pay month
-> against PocketSmith, and [Apex GP](ApexGP/README.md), an Apple TV racing game.
+> against PocketSmith, [Apex GP](ApexGP/README.md), an Apple TV racing game, and
+> [Pitch Party](PitchParty/README.md), an Apple TV karaoke game scored by pitch.
 
 An iPhone widget and Apple Watch complication that show the next buses at a
 Translink (South East Queensland) stop, plus **when you need to leave** to
@@ -235,3 +236,4 @@ project.yml      XcodeGen project definition
 
 - **[Spotter](Spotter/README.md)** — a personal gym coach for iPhone: programs built around your gym's equipment, machine-busy alternatives, Apple Health and a travel mode.
 - **[Apex GP](ApexGP/README.md)** — an Apple TV racing game.
+- **[Pitch Party](PitchParty/README.md)** — an Apple TV karaoke game that scores your singing, with iPhones as the microphones.

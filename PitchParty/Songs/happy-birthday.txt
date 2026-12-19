@@ -1,0 +1,35 @@
+#TITLE:Happy Birthday to You
+#ARTIST:Traditional
+#LANGUAGE:English
+#AUDIO:SYNTH
+#BPM:100
+#GAP:2900
+: 0 2 0 Hap
+: 3 1 0 py
+: 4 3 2  birth
+: 8 3 0 day
+: 12 3 5  to
+: 16 7 4  you
+- 24
+: 24 2 0 Hap
+: 27 1 0 py
+: 28 3 2  birth
+: 32 3 0 day
+: 36 3 7  to
+: 40 7 5  you
+- 48
+: 48 2 0 Hap
+: 51 1 0 py
+: 52 3 12  birth
+: 56 3 9 day
+: 60 3 5  dear
+: 64 3 4  sing
+* 68 7 2 er
+- 76
+: 76 2 10 Hap
+: 79 1 10 py
+: 80 3 9  birth
+: 84 3 5 day
+: 88 3 7  to
+* 92 11 5  you
+E

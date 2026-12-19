@@ -1,0 +1,296 @@
+import XCTest
+@testable import PitchCore
+
+final class ChartTests: XCTestCase {
+    static let sample = """
+    \u{FEFF}#TITLE:Test Song
+    #ARTIST:Nobody
+    #BPM:60,5
+    #GAP:1500
+    : 0 4 0 Hel
+    : 4 4 2 lo
+    - 10
+    * 12 8 -3  world
+    F 22 2 0  yeah
+    P2
+    : 30 4 0 other
+    E
+    : 99 4 0 ignored
+    """
+
+    func testParsesHeadersAndNotes() throws {
+        let chart = try Chart.parse(Self.sample)
+        XCTAssertEqual(chart.title, "Test Song")
+        XCTAssertEqual(chart.artist, "Nobody")
+        XCTAssertEqual(chart.bpm, 242, accuracy: 0.001)
+        XCTAssertEqual(chart.gap, 1.5, accuracy: 0.001)
+        XCTAssertEqual(chart.lines.count, 2)
+        XCTAssertEqual(chart.lines[0].notes, [
+            Note(startBeat: 0, length: 4, pitch: 60, text: "Hel"),
+            Note(startBeat: 4, length: 4, pitch: 62, text: "lo"),
+        ])
+        XCTAssertEqual(chart.lines[1].notes[0], Note(kind: .golden, startBeat: 12, length: 8, pitch: 57, text: " world"))
+        XCTAssertEqual(chart.lines[1].notes[1].kind, .freestyle)
+        XCTAssertEqual(chart.lines[0].text, "Hello")
+        XCTAssertFalse(chart.isBuiltIn)
+    }
+
+    func testWindowsLineEndings() throws {
+        let chart = try Chart.parse(Self.sample.replacingOccurrences(of: "\n", with: "\r\n"))
+        XCTAssertEqual(chart.lines.count, 2)
+        XCTAssertEqual(chart.lines[0].notes[1].text, "lo")
+    }
+
+    func testTiming() throws {
+        let chart = try Chart.parse(Self.sample)
+        XCTAssertEqual(chart.time(ofBeat: 0), 1.5, accuracy: 1e-9)
+        XCTAssertEqual(chart.beat(at: chart.time(ofBeat: 17)), 17, accuracy: 1e-9)
+        XCTAssertEqual(chart.lineIndex(at: 0), 0)
+        XCTAssertEqual(chart.lineIndex(at: chart.time(ofBeat: 9)), 1)
+        XCTAssertNil(chart.lineIndex(at: 999))
+    }
+
+    func testRejectsEmptyAndTempoLess() {
+        XCTAssertThrowsError(try Chart.parse("#TITLE:x\n#BPM:100\nE\n")) { XCTAssertEqual($0 as? ChartError, .noNotes) }
+        XCTAssertThrowsError(try Chart.parse("#TITLE:x\n: 0 4 0 la\nE\n")) { XCTAssertEqual($0 as? ChartError, .badTempo) }
+    }
+
+    func testRelativeCharts() throws {
+        let chart = try Chart.parse("#BPM:100\n#RELATIVE:YES\n: 0 2 0 a\n- 4 8\n: 0 2 0 b\nE\n")
+        XCTAssertEqual(chart.lines[1].notes[0].startBeat, 8)
+    }
+
+    func testLatinFallback() throws {
+        let data = Data([0x23, 0x54, 0x49, 0x54, 0x4C, 0x45, 0x3A, 0xE9])  // "#TITLE:é" in Latin-1
+        XCTAssertEqual(try Chart.text(from: data), "#TITLE:é")
+    }
+}
+
+final class PitchTests: XCTestCase {
+    func tone(_ f: Float, sampleRate: Float = 48_000, count: Int = 2048, amplitude: Float = 0.3, harmonics: Bool = true) -> [Float] {
+        (0..<count).map { i in
+            let t = Float(i) / sampleRate
+            var s = sinf(2 * .pi * f * t)
+            if harmonics { s += 0.5 * sinf(2 * .pi * 2 * f * t) + 0.3 * sinf(2 * .pi * 3 * f * t) }
+            return amplitude * s
+        }
+    }
+
+    func testFindsSungNotes() {
+        let detector = PitchDetector(sampleRate: 48_000)
+        for midi in stride(from: Float(40), through: 84, by: 1) {  // E2 to C6
+            let f = PitchMath.frequency(fromMidi: midi)
+            let result = detector.detect(tone(f))
+            XCTAssertNotNil(result, "nothing found at MIDI \(midi)")
+            XCTAssertEqual(result?.midi ?? 0, midi, accuracy: 0.1, "wrong note at MIDI \(midi)")
+        }
+    }
+
+    func testWorksAt44k() {
+        let detector = PitchDetector(sampleRate: 44_100)
+        let result = detector.detect(tone(261.63, sampleRate: 44_100))
+        XCTAssertEqual(result?.midi ?? 0, 60, accuracy: 0.1)
+    }
+
+    func testIgnoresSilenceAndNoise() {
+        let detector = PitchDetector(sampleRate: 48_000)
+        XCTAssertNil(detector.detect([Float](repeating: 0, count: 2048)))
+        XCTAssertNil(detector.detect(tone(220, amplitude: 0.001)))
+        var seed: UInt32 = 12345
+        let noise = (0..<2048).map { _ -> Float in
+            seed = seed &* 1_664_525 &+ 1_013_904_223
+            return Float(seed >> 8) / Float(1 << 24) - 0.5
+        }
+        XCTAssertNil(detector.detect(noise))
+    }
+
+    func testFold() {
+        XCTAssertEqual(PitchMath.fold(48, toward: 60), 60)
+        XCTAssertEqual(PitchMath.fold(73.5, toward: 60), 61.5)
+        XCTAssertEqual(PitchMath.fold(59, toward: 60), 59)
+        XCTAssertEqual(PitchMath.fold(35, toward: 60), 59)
+        XCTAssertEqual(PitchMath.noteName(60), "C4")
+        XCTAssertEqual(PitchMath.noteName(69), "A4")
+    }
+
+    func testSlicerHandlesOddChunks() {
+        var slicer = WindowSlicer(windowSize: 2048, hop: 1024)
+        var centres: [Double] = []
+        var time = 100.0
+        let sr = 48_000.0
+        for size in [4800, 100, 4800, 3000, 1] {
+            let chunk = [Float](repeating: 0, count: size)
+            chunk.withUnsafeBufferPointer { buf in
+                slicer.append(buf, time: time, sampleRate: sr) { window, centre in
+                    XCTAssertEqual(window.count, 2048)
+                    centres.append(centre)
+                }
+            }
+            time += Double(size) / sr
+        }
+        XCTAssertEqual(centres.count, (4800 + 100 + 4800 + 3000 + 1 - 2048) / 1024 + 1)
+        for (i, c) in centres.enumerated() {
+            XCTAssertEqual(c, 100 + (Double(i) * 1024 + 1024) / sr, accuracy: 1e-6)
+        }
+    }
+}
+
+final class ScoringTests: XCTestCase {
+    func chart() throws -> Chart {
+        try Chart.parse("#BPM:60\n#GAP:1000\n: 0 4 0 one\n: 4 4 4 two\n- 8\n* 8 4 7 three\nF 12 4 0 free\nE\n")
+    }
+
+    /// Feeds readings every 20 ms across the song; `sing` gives the pitch at each chart beat.
+    func play(_ keeper: inout ScoreKeeper, sing: (Double) -> Float?) {
+        var t = 0.0
+        while t < keeper.chart.lastNoteTime + 1 {
+            keeper.add(time: t, midi: sing(keeper.chart.beat(at: t)))
+            t += 0.02
+        }
+    }
+
+    func melody(_ beat: Double) -> Float? {
+        switch beat {
+        case 0..<4: return 60
+        case 4..<8: return 64
+        case 8..<12: return 67
+        default: return nil
+        }
+    }
+
+    func testPerfectSinging() throws {
+        var keeper = ScoreKeeper(chart: try chart())
+        play(&keeper) { self.melody($0) }
+        XCTAssertEqual(keeper.score, 10_000)
+        XCTAssertEqual(keeper.accuracy(ofLine: 0), 1)
+        XCTAssertTrue(keeper.segments.allSatisfy(\.hit))
+        XCTAssertEqual(keeper.segments.count, 3)
+    }
+
+    func testAnyOctaveCounts() throws {
+        var keeper = ScoreKeeper(chart: try chart(), difficulty: .hard)
+        play(&keeper) { self.melody($0).map { $0 - 12 } }
+        XCTAssertEqual(keeper.score, 10_000)
+    }
+
+    func testSilenceScoresNothing() throws {
+        var keeper = ScoreKeeper(chart: try chart())
+        play(&keeper) { _ in nil }
+        XCTAssertEqual(keeper.score, 0)
+        XCTAssertTrue(keeper.segments.isEmpty)
+    }
+
+    func testWrongNotesScoreNothing() throws {
+        var keeper = ScoreKeeper(chart: try chart(), difficulty: .medium)
+        play(&keeper) { self.melody($0).map { $0 + 5 } }
+        XCTAssertEqual(keeper.score, 0)
+        XCTAssertTrue(keeper.segments.allSatisfy { !$0.hit })
+    }
+
+    func testGoldenNotesCountDouble() throws {
+        // Only the golden note (4 of 12 beats, worth 8 of 16 points) is sung.
+        var keeper = ScoreKeeper(chart: try chart())
+        play(&keeper) { $0 >= 8 && $0 < 12 ? 67 : nil }
+        XCTAssertEqual(keeper.score, 5_000)
+        XCTAssertEqual(keeper.accuracy(ofLine: 0), 0)
+        XCTAssertEqual(keeper.accuracy(ofLine: 1), 1)
+    }
+
+    func testDifficultyTolerance() throws {
+        var easy = ScoreKeeper(chart: try chart(), difficulty: .easy)
+        var hard = ScoreKeeper(chart: try chart(), difficulty: .hard)
+        play(&easy) { self.melody($0).map { $0 + 1.5 } }
+        play(&hard) { self.melody($0).map { $0 + 1.5 } }
+        XCTAssertEqual(easy.score, 10_000)
+        XCTAssertEqual(hard.score, 0)
+    }
+
+    func testBuiltInSongsAreValid() throws {
+        let songs = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Songs")
+        let files = try FileManager.default.contentsOfDirectory(at: songs, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "txt" }
+        XCTAssertGreaterThanOrEqual(files.count, 5)
+        for file in files {
+            let chart = try Chart.parse(try Chart.text(from: Data(contentsOf: file)))
+            XCTAssertTrue(chart.isBuiltIn, file.lastPathComponent)
+            XCTAssertGreaterThan(chart.lines.count, 3, file.lastPathComponent)
+            XCTAssertGreaterThan(chart.firstNoteTime, 1.5, file.lastPathComponent)
+            var last = Int.min
+            for note in chart.allNotes {
+                XCTAssertGreaterThanOrEqual(note.startBeat, last, "\(file.lastPathComponent): notes overlap")
+                last = note.endBeat
+                XCTAssertTrue((48...84).contains(note.pitch), file.lastPathComponent)
+            }
+            // A singer hitting every note of the synth's tune gets full marks.
+            var keeper = ScoreKeeper(chart: chart, difficulty: .hard)
+            var t = 0.0
+            while t < chart.lastNoteTime + 1 {
+                keeper.add(time: t, midi: keeper.noteIndex(at: t).map { Float(chart.allNotes[$0].pitch) })
+                t += 0.02
+            }
+            XCTAssertEqual(keeper.score, 10_000, file.lastPathComponent)
+        }
+    }
+
+    func testSynthPlaysTheTune() throws {
+        let chart = try chart()
+        let audio = GuideSynth.render(chart: chart, sampleRate: 44_100)
+        XCTAssertEqual(audio.count, Int((chart.lastNoteTime + 2) * 44_100))
+        XCTAssertLessThanOrEqual(audio.map(abs).max() ?? 9, 1)
+        // The detector should hear each note the synth plays, mid-note.
+        let detector = PitchDetector(sampleRate: 44_100)
+        for note in chart.allNotes where note.kind != .freestyle {
+            let mid = chart.time(ofBeat: Double(note.startBeat) + Double(note.length) / 2)
+            let start = Int(mid * 44_100)
+            let heard = detector.detect(Array(audio[start..<start + 2048]))
+            XCTAssertEqual(heard?.midi ?? 0, Float(note.pitch), accuracy: 0.3)
+        }
+    }
+}
+
+final class MessageTests: XCTestCase {
+    func testRoundTripThroughFramer() {
+        let messages: [PhoneMessage] = [
+            .hello(id: "abc", name: "Sam's \"phone\"\n"),
+            .pitch(time: 12.5, midi: 60.25, level: 0.1),
+            .pitch(time: 12.6, midi: nil, level: 0),
+            .pong(id: 3, phoneTime: 99),
+            .chart(text: "#TITLE:x\n: 0 4 0 la\nE\n"),
+        ]
+        var stream = Data()
+        for m in messages { stream.append(Wire.encode(m)) }
+        var framer = LineFramer()
+        var decoded: [PhoneMessage] = []
+        // Deliver in awkward 7-byte pieces.
+        var i = 0
+        while i < stream.count {
+            let piece = stream.subdata(in: i..<min(i + 7, stream.count))
+            for line in framer.append(piece) {
+                if let m = Wire.decode(PhoneMessage.self, from: line) { decoded.append(m) }
+            }
+            i += 7
+        }
+        XCTAssertEqual(decoded, messages)
+    }
+
+    func testTVMessages() {
+        let m = TVMessage.status(GameStatus(phase: .singing, song: "Song", score: 1234))
+        var framer = LineFramer()
+        let lines = framer.append(Wire.encode(m) + Wire.encode(TVMessage.ping(id: 1)))
+        XCTAssertEqual(lines.count, 2)
+        XCTAssertEqual(Wire.decode(TVMessage.self, from: lines[0]), m)
+        XCTAssertEqual(Wire.decode(TVMessage.self, from: lines[1]), .ping(id: 1))
+    }
+
+    func testClockSyncPrefersQuickRoundTrips() {
+        var sync = ClockSync()
+        XCTAssertFalse(sync.isReady)
+        // Phone clock runs 1000 s ahead. A slow, lopsided round trip gives a poor estimate...
+        sync.add(sent: 10, received: 10.4, phoneTime: 1010.35)
+        // ...a quick one gives a good one.
+        sync.add(sent: 11, received: 11.004, phoneTime: 1011.002)
+        XCTAssertEqual(sync.offset, 1000, accuracy: 0.001)
+        XCTAssertEqual(sync.tvTime(forPhoneTime: 1020), 20, accuracy: 0.001)
+    }
+}

@@ -1,0 +1,66 @@
+#TITLE:We Wish You a Merry Christmas
+#ARTIST:Traditional
+#LANGUAGE:English
+#AUDIO:SYNTH
+#BPM:140
+#GAP:2214
+: 0 3 2 We
+: 4 3 7  wish
+: 8 2 7  you
+: 10 2 9  a
+: 12 2 7  mer
+: 14 2 6 ry
+: 16 3 4  Christ
+: 20 3 4 mas
+- 24
+: 24 3 4 We
+: 28 3 9  wish
+: 32 2 9  you
+: 34 2 11  a
+: 36 2 9  mer
+: 38 2 7 ry
+: 40 3 6  Christ
+: 44 3 2 mas
+- 48
+: 48 3 2 We
+: 52 3 11  wish
+: 56 2 11  you
+: 58 2 12  a
+: 60 2 11  mer
+: 62 2 9 ry
+: 64 3 7  Christ
+: 68 3 4 mas
+- 72
+: 72 2 2 And
+: 74 2 2  a
+: 76 3 4  hap
+: 80 3 9 py
+: 84 3 6  new
+* 88 7 7  year
+- 96
+: 96 3 2 Good
+: 100 3 7  ti
+: 104 3 7 dings
+: 108 3 7  we
+: 112 7 6  bring
+- 120
+: 120 3 6 To
+: 124 3 7  you
+: 128 3 6  and
+: 132 3 4  your
+: 136 7 2  kin
+- 144
+: 144 3 9 Good
+: 148 3 11  ti
+: 152 3 9 dings
+: 156 3 7  for
+: 160 3 14  Christ
+: 164 3 2 mas
+- 168
+: 168 2 2 And
+: 170 2 2  a
+: 172 3 4  hap
+: 176 3 9 py
+: 180 3 6  new
+* 184 11 7  year
+E

@@ -1,0 +1,167 @@
+import AVFoundation
+import Foundation
+import MusicKit
+
+enum SongAudioError: LocalizedError {
+    case notAuthorised
+    case noSubscription
+    case notFound(String)
+    case failed(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .notAuthorised:
+            return "Pitch Party isn't allowed to use Apple Music. Turn it on in Settings → Apps → Pitch Party."
+        case .noSubscription:
+            return "This Apple TV isn't signed in to an Apple Music subscription."
+        case let .notFound(name):
+            return "Couldn't find “\(name)” on Apple Music."
+        case let .failed(why):
+            return why
+        }
+    }
+}
+
+/// Something that plays a song and can say where in it we are.
+protocol SongAudio: AnyObject {
+    /// What is playing, once known (e.g. the Apple Music track that matched).
+    var nowPlaying: String? { get }
+    func start() async throws
+    /// Position in the song (seconds) and the moment on this device's clock that it was true.
+    /// Nil while not playing.
+    func reading() -> (position: TimeInterval, host: Double)?
+    func pause()
+    func resume()
+    func stop()
+}
+
+/// Plays the chart's own melody with the built-in synth.
+final class SynthAudio: SongAudio {
+    private let chart: Chart
+    private let engine = AVAudioEngine()
+    private let node = AVAudioPlayerNode()
+
+    var nowPlaying: String? { "Guide melody" }
+
+    init(chart: Chart) { self.chart = chart }
+
+    func start() async throws {
+        let chart = self.chart
+        let sampleRate = 44_100.0
+        let samples = await Task.detached(priority: .userInitiated) {
+            GuideSynth.render(chart: chart, sampleRate: sampleRate)
+        }.value
+        guard let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1),
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)),
+              let channel = buffer.floatChannelData?[0] else {
+            throw SongAudioError.failed("Couldn't set up the sound.")
+        }
+        samples.withUnsafeBufferPointer { src in
+            if let base = src.baseAddress { channel.update(from: base, count: samples.count) }
+        }
+        buffer.frameLength = AVAudioFrameCount(samples.count)
+
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback)
+        try? session.setActive(true)
+        engine.attach(node)
+        engine.connect(node, to: engine.mainMixerNode, format: format)
+        try engine.start()
+        node.scheduleBuffer(buffer, at: nil, options: [], completionHandler: nil)
+        node.play()
+    }
+
+    func reading() -> (position: TimeInterval, host: Double)? {
+        guard node.isPlaying, let nodeTime = node.lastRenderTime, nodeTime.isHostTimeValid,
+              let playerTime = node.playerTime(forNodeTime: nodeTime), playerTime.isSampleTimeValid else { return nil }
+        return (Double(playerTime.sampleTime) / playerTime.sampleRate, AVAudioTime.seconds(forHostTime: nodeTime.hostTime))
+    }
+
+    func pause() { node.pause() }
+    func resume() { node.play() }
+
+    func stop() {
+        node.stop()
+        engine.stop()
+    }
+}
+
+/// Plays the real song from Apple Music.
+final class AppleMusicAudio: SongAudio {
+    private let chart: Chart
+    private let player = ApplicationMusicPlayer.shared
+    private(set) var nowPlaying: String?
+
+    init(chart: Chart) { self.chart = chart }
+
+    private static func simplified(_ s: String) -> String {
+        s.lowercased().filter { $0.isLetter || $0.isNumber }
+    }
+
+    func start() async throws {
+        guard await MusicAuthorization.request() == .authorized else { throw SongAudioError.notAuthorised }
+        if let subscription = try? await MusicSubscription.current, !subscription.canPlayCatalogContent {
+            throw SongAudioError.noSubscription
+        }
+        var request = MusicCatalogSearchRequest(term: "\(chart.title) \(chart.artist)", types: [Song.self])
+        request.limit = 10
+        let songs = try await request.response().songs
+        let title = Self.simplified(chart.title), artist = Self.simplified(chart.artist)
+        // The chart was timed against the original recording, so prefer an exact match.
+        let match = songs.first { Self.simplified($0.title) == title && Self.simplified($0.artistName) == artist }
+            ?? songs.first { Self.simplified($0.title) == title }
+            ?? songs.first
+        guard let song = match else { throw SongAudioError.notFound("\(chart.title) – \(chart.artist)") }
+        nowPlaying = "\(song.title) – \(song.artistName)"
+        player.queue = [song]
+        try await player.prepareToPlay()
+        try await player.play()
+    }
+
+    func reading() -> (position: TimeInterval, host: Double)? {
+        guard player.state.playbackStatus == .playing else { return nil }
+        return (player.playbackTime, hostNow())
+    }
+
+    func pause() { player.pause() }
+    func resume() { Task { try? await player.play() } }
+    func stop() { player.stop() }
+}
+
+/// Turns the audio's occasional position reports into a smooth clock for drawing and scoring.
+struct SongClock {
+    private var anchorPosition: TimeInterval = 0
+    private var anchorHost: Double = 0
+    private var running = false
+    private(set) var started = false
+
+    mutating func update(_ reading: (position: TimeInterval, host: Double)?) {
+        guard let reading else {
+            if running {
+                // Paused or stopped: hold still where we were.
+                anchorPosition = position(atHost: hostNow())
+                running = false
+            }
+            return
+        }
+        if !running {
+            anchorPosition = reading.position
+            anchorHost = reading.host
+            running = true
+            started = true
+            return
+        }
+        let error = reading.position - (anchorPosition + reading.host - anchorHost)
+        if abs(error) > 0.08 {
+            anchorPosition = reading.position
+            anchorHost = reading.host
+        } else {
+            // Ease out small drift without visible jumps.
+            anchorPosition += error * 0.05
+        }
+    }
+
+    func position(atHost host: Double) -> TimeInterval {
+        running ? anchorPosition + host - anchorHost : anchorPosition
+    }
+}
