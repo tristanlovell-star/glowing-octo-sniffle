@@ -361,3 +361,47 @@ final class LyricsTests: XCTestCase {
         XCTAssertFalse(chart.matches(title: "Don't Stop Me Now", artist: "Someone Else"))
     }
 }
+
+final class VersusTests: XCTestCase {
+    func chart() throws -> Chart {
+        try Chart.parse("#BPM:60\n: 0 4 0 a\n- 4\n: 4 4 2 b\n- 8\n: 8 4 4 c\n- 12\n* 12 4 5 d\nE\n")
+    }
+
+    func testTurns() {
+        XCTAssertNil(GameMode.together.turn(forLine: 3, singers: 2))
+        XCTAssertNil(GameMode.versus.turn(forLine: 3, singers: 1))
+        XCTAssertEqual((0..<5).map { GameMode.versus.turn(forLine: $0, singers: 3) }, [0, 1, 2, 0, 1])
+        XCTAssertEqual(GameMode.versus.lines(forSinger: 1, of: 2, lineCount: 5), [1, 3])
+        XCTAssertNil(GameMode.together.lines(forSinger: 0, of: 2, lineCount: 5))
+    }
+
+    func testOnlyYourOwnLinesScore() throws {
+        let chart = try chart()
+        let melody: [Float] = [60, 62, 64, 65]
+        var first = ScoreKeeper(chart: chart, lines: GameMode.versus.lines(forSinger: 0, of: 2, lineCount: 4))
+        var second = ScoreKeeper(chart: chart, lines: GameMode.versus.lines(forSinger: 1, of: 2, lineCount: 4))
+        var lazy = ScoreKeeper(chart: chart, lines: [0, 2])
+        var t = 0.0
+        while t < chart.lastNoteTime {
+            let line = min(3, Int(chart.beat(at: t)) / 4)
+            // Both sing everything perfectly; the lazy one only sings the other singer's lines.
+            first.add(time: t, midi: melody[line])
+            second.add(time: t, midi: melody[line])
+            lazy.add(time: t, midi: line % 2 == 1 ? melody[line] : nil)
+            t += 0.02
+        }
+        XCTAssertEqual(first.score, 10_000)
+        XCTAssertEqual(second.score, 10_000)
+        XCTAssertEqual(lazy.score, 0)
+        XCTAssertTrue(lazy.segments.isEmpty)
+        XCTAssertEqual(Set(first.segments.map(\.noteIndex)), [0, 2])
+        XCTAssertEqual(first.accuracy(ofLine: 0), 1)
+        XCTAssertNil(first.accuracy(ofLine: 1))
+        XCTAssertEqual(second.accuracy(ofLine: 3), 1)
+    }
+
+    func testOlderStatusMessagesStillDecode() {
+        let old = Data(#"{"status":{"_0":{"phase":"singing","song":"S","score":5}}}"#.utf8)
+        XCTAssertEqual(Wire.decode(TVMessage.self, from: old), .status(GameStatus(phase: .singing, song: "S", score: 5)))
+    }
+}

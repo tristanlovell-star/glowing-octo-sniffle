@@ -18,6 +18,7 @@ struct MicView: View {
                 VStack(spacing: 26) {
                     connection
                     microphone
+                    if model.status.phase == .singing, let turn = model.status.turn { turnCard(turn) }
                     if model.status.phase != .lobby { scoreCard }
                     settings
                 }
@@ -111,6 +112,16 @@ struct MicView: View {
                     .multilineTextAlignment(.center)
             }
         }
+    }
+
+    /// Shown when singers take turns.
+    private func turnCard(_ mine: Bool) -> some View {
+        Label(mine ? "Your turn. Sing!" : "Wait for your turn", systemImage: mine ? "mic.fill" : "hourglass")
+            .font(.title2.bold())
+            .frame(maxWidth: .infinity)
+            .padding(18)
+            .background(mine ? color : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 18))
+            .sensoryFeedback(.success, trigger: mine) { _, now in now }
     }
 
     private var scoreCard: some View {

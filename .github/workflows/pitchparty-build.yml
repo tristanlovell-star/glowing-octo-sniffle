@@ -97,7 +97,7 @@ jobs:
             xcrun simctl install "$udid" "$app"
             xcrun simctl terminate "$udid" com.tristanlovell.pitchparty 2>/dev/null || true
             xcrun simctl launch "$udid" com.tristanlovell.pitchparty "$@"
-            sleep 12
+            sleep 10
             xcrun simctl io "$udid" screenshot "shots/$name.png"
             xcrun simctl terminate "$udid" com.tristanlovell.pitchparty || true
           }
@@ -107,6 +107,7 @@ jobs:
           shoot "Apple TV" "$TV" tv-sing -PitchPartyDemo sing
           shoot "Apple TV" "$TV" tv-results -PitchPartyDemo results
           shoot "Apple TV" "$TV" tv-singalong -PitchPartyDemo singalong
+          shoot "Apple TV" "$TV" tv-versus -PitchPartyDemo sing -PitchParty.mode versus
           shoot "iPhone 1[0-9] \(" "$PHONE" phone-mic
           ls -la shots
 

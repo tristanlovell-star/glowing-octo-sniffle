@@ -34,11 +34,14 @@ public struct GameStatus: Codable, Equatable, Sendable {
     public var phase: Phase
     public var song: String?
     public var score: Int?
+    /// When singers take turns: whether it is this phone's turn. Nil when everyone sings.
+    public var turn: Bool?
 
-    public init(phase: Phase, song: String? = nil, score: Int? = nil) {
+    public init(phase: Phase, song: String? = nil, score: Int? = nil, turn: Bool? = nil) {
         self.phase = phase
         self.song = song
         self.score = score
+        self.turn = turn
     }
 }
 

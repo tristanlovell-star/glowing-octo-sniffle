@@ -47,10 +47,15 @@ final class AppModel: ObservableObject {
         didSet { UserDefaults.standard.set(difficulty.rawValue, forKey: "PitchParty.difficulty") }
     }
 
+    @Published var mode: GameMode {
+        didSet { UserDefaults.standard.set(mode.rawValue, forKey: "PitchParty.mode") }
+    }
+
     let server = PhoneServer()
     let library = SongLibrary()
 
     init() {
+        mode = GameMode(rawValue: UserDefaults.standard.string(forKey: "PitchParty.mode") ?? "") ?? .together
         difficulty = Difficulty(rawValue: UserDefaults.standard.string(forKey: "PitchParty.difficulty") ?? "") ?? .easy
         server.onChart = { [weak self] text in self?.library.add(text) }
         server.onRemoveChart = { [weak self] key in self?.library.remove(key: key) }
@@ -74,7 +79,7 @@ final class AppModel: ObservableObject {
         guard let song = library.builtIn.first(where: { $0.chart.title.contains("Jingle") }) ?? library.builtIn.first else { return }
         switch mode {
         case "sing":
-            sing(song.chart, source: .demo(startAt: 7))
+            sing(song.chart, source: .demo(startAt: self.mode == .versus ? 11 : 7))
         case "singalong":
             let lrc = "[00:08.00] These are only pretend words\n[00:12.00] To show the sing-along screen\n[00:16.00] Any singing scores a point\n[00:20.00] So sing it loud and sing it clear\n[00:24.00] And then the song is over"
             if let chart = SyncedLyrics.chart(title: "Any Song from Apple Music", artist: "Any Artist", lrc: lrc) {
@@ -123,7 +128,7 @@ final class AppModel: ObservableObject {
 
     func sing(_ chart: Chart, source: AudioSource) {
         if case let .sing(old) = screen { old.stop() }
-        let session = GameSession(chart: chart, source: source, difficulty: difficulty, players: server.players)
+        let session = GameSession(chart: chart, source: source, difficulty: difficulty, mode: mode, players: server.players)
         session.onFinished = { [weak self, weak session] in
             guard let self, let session else { return }
             self.showResults(of: session)
@@ -193,7 +198,9 @@ final class AppModel: ObservableObject {
             case .lobby, .music, .preparing, .problem:
                 server.send(GameStatus(phase: .lobby), to: player.id)
             case let .sing(session):
-                server.send(GameStatus(phase: .singing, song: session.chart.title, score: session.score(for: player.id)), to: player.id)
+                let line = session.chart.lineIndex(at: session.now)
+                let turn = session.turnPlayerID(forLine: line).map { $0 == player.id }
+                server.send(GameStatus(phase: .singing, song: session.chart.title, score: session.score(for: player.id), turn: turn), to: player.id)
             case let .results(results):
                 let score = results.players.first { $0.player.id == player.id }?.score
                 server.send(GameStatus(phase: .results, song: results.chart.title, score: score), to: player.id)

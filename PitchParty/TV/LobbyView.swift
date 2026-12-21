@@ -18,6 +18,17 @@ struct LobbyView: View {
                         .foregroundStyle(.secondary)
                 }
                 PlayersPanel()
+                VStack(alignment: .leading, spacing: 10) {
+                    Button {
+                        let all = GameMode.allCases
+                        model.mode = all[(all.firstIndex(of: model.mode)! + 1) % all.count]
+                    } label: {
+                        Label("Mode: \(model.mode.label)", systemImage: model.mode == .versus ? "person.2.fill" : "person.3.fill")
+                    }
+                    Text(model.mode.blurb)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 Button {
                     let all = Difficulty.allCases
                     model.difficulty = all[(all.firstIndex(of: model.difficulty)! + 1) % all.count]

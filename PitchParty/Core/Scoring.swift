@@ -15,6 +15,39 @@ public enum Difficulty: String, CaseIterable, Codable, Sendable {
     public var label: String { rawValue.capitalized }
 }
 
+public enum GameMode: String, CaseIterable, Codable, Sendable {
+    /// Everyone sings every line.
+    case together
+    /// Singers take turns, one line each.
+    case versus
+
+    public var label: String {
+        switch self {
+        case .together: return "Sing together"
+        case .versus: return "Versus"
+        }
+    }
+
+    public var blurb: String {
+        switch self {
+        case .together: return "Everyone sings every line."
+        case .versus: return "Singers take turns, line by line. Only the singer whose line it is scores."
+        }
+    }
+
+    /// Which of `count` singers has line `line`. Nil when the line is everyone's.
+    public func turn(forLine line: Int, singers count: Int) -> Int? {
+        guard self == .versus, count > 1 else { return nil }
+        return ((line % count) + count) % count
+    }
+
+    /// The lines singer number `index` (of `count`) is scored on. Nil means all of them.
+    public func lines(forSinger index: Int, of count: Int, lineCount: Int) -> Set<Int>? {
+        guard self == .versus, count > 1 else { return nil }
+        return Set((0..<lineCount).filter { turn(forLine: $0, singers: count) == index })
+    }
+}
+
 /// A stretch of singing to draw on screen.
 public struct SungSegment: Equatable, Sendable {
     public var noteIndex: Int
@@ -45,7 +78,8 @@ public struct ScoreKeeper: Sendable {
     /// A beat counts if at least this share of the readings during it were on the note.
     private static let beatShare = 0.4
 
-    public init(chart: Chart, difficulty: Difficulty = .easy) {
+    /// `lines` limits scoring to those lines (for taking turns); nil scores every line.
+    public init(chart: Chart, difficulty: Difficulty = .easy, lines: Set<Int>? = nil) {
         self.chart = chart
         self.difficulty = difficulty
         var notes: [Note] = []
@@ -63,7 +97,7 @@ public struct ScoreKeeper: Sendable {
         firstBeat = first
         var map = [Int](repeating: -1, count: max(0, last - first))
         var total = 0.0
-        for (i, note) in notes.enumerated() {
+        for (i, note) in notes.enumerated() where lines?.contains(lineOfNote[i]) ?? true {
             for b in note.startBeat..<note.endBeat where map[b - first] == -1 {
                 map[b - first] = i
                 total += Self.weight(note.kind)

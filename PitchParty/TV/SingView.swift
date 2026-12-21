@@ -53,7 +53,9 @@ struct SingView: View {
                         .draw(in: &context, size: size)
                 }
                 .padding(.vertical, 20)
-                LyricsView(chart: session.chart, now: now, lineIndex: lineIndex)
+                LyricsView(chart: session.chart, now: now, lineIndex: lineIndex,
+                           turn: turnPlayer(forLine: lineIndex),
+                           nextTurn: turnPlayer(forLine: lineIndex.map { $0 + 1 }))
                     .frame(height: 230)
                 ScoreBar(session: session, players: server.players, now: now, lineIndex: lineIndex)
             }
@@ -79,6 +81,13 @@ struct SingView: View {
         }
     }
 
+    /// The singer whose line it is, when they're taking turns.
+    private func turnPlayer(forLine line: Int?) -> Player? {
+        guard let line, session.chart.lines.indices.contains(line),
+              let id = session.turnPlayerID(forLine: line) else { return nil }
+        return server.players.first { $0.id == id }
+    }
+
     private func header(now: TimeInterval) -> some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
@@ -102,8 +111,9 @@ struct SingView: View {
     }
 
     private var syncText: String {
-        if session.chart.isSingAlong && session.offset == 0 {
-            return "Sing-along: points for singing in time with the words  ◀ ▶"
+        if session.offset == 0 {
+            if session.chart.isSingAlong { return "Sing-along: points for singing in time with the words  ◀ ▶" }
+            if session.takingTurns { return "Versus: sing when your name is up  ◀ ▶" }
         }
         let ms = Int((session.offset * 1000).rounded())
         if ms == 0 { return "◀ ▶ move the lyrics if they're out of time" }
@@ -180,8 +190,18 @@ private struct Highway {
         }
         context.stroke(guides, with: .color(.white.opacity(0.05)), lineWidth: 1)
 
-        // The notes to sing.
-        for note in line.notes {
+        // The notes to sing. A sing-along has no melody, so its words are just
+        // marked along the bottom and the voices are free to roam above.
+        if chart.isSingAlong {
+            for note in line.notes {
+                let start = x(chart.time(ofBeat: Double(note.startBeat)))
+                let end = x(chart.time(ofBeat: Double(note.endBeat)))
+                let rect = CGRect(x: start, y: size.height - 16, width: max(6, end - start - 4), height: 10)
+                let sung = chart.time(ofBeat: Double(note.startBeat)) <= now
+                context.fill(Path(roundedRect: rect, cornerRadius: 5), with: .color(.white.opacity(sung ? 0.7 : 0.22)))
+            }
+        }
+        for note in line.notes where !chart.isSingAlong {
             let start = x(chart.time(ofBeat: Double(note.startBeat)))
             let end = x(chart.time(ofBeat: Double(note.endBeat)))
             let rect = CGRect(x: start, y: y(Float(note.pitch)) - barHeight / 2, width: max(6, end - start - 3), height: barHeight)
@@ -199,7 +219,8 @@ private struct Highway {
         }
 
         // What each singer sang. Singers share each bar's height so everyone stays visible.
-        let singers = players.filter { session.keepers[$0.id] != nil }
+        let turn = session.turnPlayerID(forLine: lineIndex)
+        let singers = players.filter { session.keepers[$0.id] != nil && (turn == nil || $0.id == turn) }
         let firstNote = session.lineStarts[lineIndex]
         let band = barHeight / CGFloat(max(1, singers.count))
         for (index, player) in singers.enumerated() {
@@ -241,12 +262,22 @@ private struct LyricsView: View {
     let chart: Chart
     let now: TimeInterval
     let lineIndex: Int?
+    /// Whose line this is, and whose is next, when singers take turns.
+    var turn: Player?
+    var nextTurn: Player?
 
     var body: some View {
         VStack(spacing: 14) {
             if let lineIndex {
                 let line = chart.lines[lineIndex]
                 let wait = chart.time(ofBeat: Double(line.startBeat)) - now
+                if let turn {
+                    Label(turn.name, systemImage: "mic.fill")
+                        .font(.title3.bold())
+                        .padding(.horizontal, 22)
+                        .padding(.vertical, 6)
+                        .background(PlayerStyle.color(turn.slot), in: Capsule())
+                }
                 if wait > 3 {
                     // A long gap in the singing: count down to the next line.
                     Text(String(repeating: "● ", count: min(5, Int(wait.rounded(.up)) - 2)))
@@ -258,9 +289,9 @@ private struct LyricsView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.4)
                 if chart.lines.indices.contains(lineIndex + 1) {
-                    Text(chart.lines[lineIndex + 1].text)
+                    Text((nextTurn.map { "\($0.name):  " } ?? "") + chart.lines[lineIndex + 1].text)
                         .font(.system(size: 38, weight: .medium, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.4))
+                        .foregroundStyle((nextTurn.map { PlayerStyle.color($0.slot) } ?? .white).opacity(nextTurn == nil ? 0.4 : 0.6))
                         .lineLimit(1)
                         .minimumScaleFactor(0.4)
                 }
@@ -275,7 +306,8 @@ private struct LyricsView: View {
         for (i, note) in line.notes.enumerated() {
             var syllable = AttributedString(i == 0 ? String(note.text.drop(while: { $0 == " " })) : note.text)
             let sung = Double(note.startBeat) <= beat
-            syllable.foregroundColor = sung ? (note.kind == .golden ? PlayerStyle.gold : .white) : .white.opacity(0.55)
+            let lit: Color = note.kind == .golden ? PlayerStyle.gold : (turn.map { PlayerStyle.color($0.slot) } ?? .white)
+            syllable.foregroundColor = sung ? lit : .white.opacity(0.55)
             text.append(syllable)
         }
         return Text(text)
@@ -314,6 +346,12 @@ private struct ScoreBar: View {
                 .padding(.vertical, 12)
                 .frame(maxWidth: 420)
                 .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 22))
+                .overlay {
+                    if session.turnPlayerID(forLine: lineIndex) == player.id {
+                        RoundedRectangle(cornerRadius: 22).stroke(color, lineWidth: 4)
+                    }
+                }
+                .opacity(session.takingTurns && session.turnPlayerID(forLine: lineIndex) != player.id ? 0.6 : 1)
             }
             if players.isEmpty {
                 Label("Open Pitch Party on an iPhone to sing along", systemImage: "iphone.radiowaves.left.and.right")

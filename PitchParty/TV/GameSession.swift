@@ -1,6 +1,7 @@
 import Foundation
 import MusicKit
 import QuartzCore
+import UIKit
 
 enum AudioSource: Equatable {
     /// Apple Music, finding the song from the chart's title and artist.
@@ -27,7 +28,16 @@ final class GameSession: ObservableObject {
     let chart: Chart
     let source: AudioSource
     let difficulty: Difficulty
-    @Published private(set) var phase: Phase = .loading
+    let mode: GameMode
+    /// The singers who were here at the start, in turn order.
+    let order: [String]
+    @Published private(set) var phase: Phase = .loading {
+        didSet {
+            // While music plays untouched, tvOS would otherwise cover the game with its
+            // Now Playing screen (and later the screensaver).
+            UIApplication.shared.isIdleTimerDisabled = phase == .playing
+        }
+    }
 
     /// Seconds the lyrics are shifted later than the music, set with left/right on the remote.
     @Published var offset: Double {
@@ -49,12 +59,15 @@ final class GameSession: ObservableObject {
     private var lastTick = 0.0
     /// When the audio last reported that it was playing.
     private var lastReading = 0.0
+    private var lastLine: Int?
 
     var nowPlaying: String? { audio.nowPlaying }
 
     static func offsetKey(_ chart: Chart) -> String { "PitchParty.offset.\(chart.key)" }
 
-    init(chart: Chart, source: AudioSource, difficulty: Difficulty, players: [Player]) {
+    init(chart: Chart, source: AudioSource, difficulty: Difficulty, mode: GameMode, players: [Player]) {
+        self.mode = mode
+        order = players.filter(\.connected).sorted { $0.slot < $1.slot }.map(\.id)
         self.chart = chart
         self.source = source
         self.difficulty = difficulty
@@ -68,7 +81,20 @@ final class GameSession: ObservableObject {
         var starts = [0]
         for line in chart.lines { starts.append(starts[starts.count - 1] + line.notes.count) }
         lineStarts = starts
-        for player in players { keepers[player.id] = ScoreKeeper(chart: chart, difficulty: difficulty) }
+        for player in players {
+            let turn = order.firstIndex(of: player.id)
+            let lines = turn.flatMap { mode.lines(forSinger: $0, of: order.count, lineCount: chart.lines.count) }
+            keepers[player.id] = ScoreKeeper(chart: chart, difficulty: difficulty, lines: lines)
+        }
+    }
+
+    /// True when singers are taking turns (versus with at least two singers).
+    var takingTurns: Bool { mode == .versus && order.count > 1 }
+
+    /// Whose line this is, when singers are taking turns.
+    func turnPlayerID(forLine line: Int?) -> String? {
+        guard let line, let turn = mode.turn(forLine: line, singers: order.count) else { return nil }
+        return order[turn]
     }
 
     func start() {
@@ -105,8 +131,11 @@ final class GameSession: ObservableObject {
         clock.update(reading)
         let host = hostNow()
         if reading != nil { lastReading = host }
-        if host - lastTick > 1 {
+        let line = clock.started ? chart.lineIndex(at: now) : nil
+        if host - lastTick > 1 || line != lastLine {
+            // Phones hear about a new line straight away, so they can say whose turn it is.
             lastTick = host
+            lastLine = line
             onTick?()
         }
         guard phase == .playing else { return }
@@ -162,6 +191,7 @@ final class GameSession: ObservableObject {
 
     /// Stops the sound without reporting a result.
     func stop() {
+        UIApplication.shared.isIdleTimerDisabled = false
         link?.invalidate()
         link = nil
         audio.stop()
