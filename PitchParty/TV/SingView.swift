@@ -56,7 +56,7 @@ struct SingView: View {
                 LyricsView(chart: session.chart, now: now, lineIndex: lineIndex,
                            turn: turnPlayer(forLine: lineIndex),
                            nextTurn: turnPlayer(forLine: lineIndex.map { $0 + 1 }))
-                    .frame(height: 230)
+                    .frame(height: 290)
                 ScoreBar(session: session, players: server.players, now: now, lineIndex: lineIndex)
             }
         }

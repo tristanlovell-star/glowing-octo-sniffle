@@ -37,6 +37,15 @@ A song is scored out of 10,000. **Difficulty** (on the main screen) sets how
 close to the note you need to be in songs with note scoring: within two semitones on Easy, about one on
 Medium, about half on Hard.
 
+![Versus: the line is in the colour of the singer whose turn it is, with the next singer named underneath](Docs/tv-versus.jpg)
+
+**Mode** (also on the main screen) chooses how a song is shared out:
+
+| Mode | How it works |
+| --- | --- |
+| **Sing together** | Everyone sings every line and is scored on all of it. |
+| **Versus** | Singers take turns, one line each. The TV shows whose line it is in their colour and names who's next; each phone says "Your turn" or "Wait for your turn". Only the singer whose line it is scores, and each score is out of 10,000 for their own lines, so it's fair even if one singer gets longer lines. With one singer it plays like Sing together. |
+
 | Siri Remote | During a song |
 | --- | --- |
 | Left / right | Move the lyrics earlier or later, 50 ms at a time, if they're out of time with the music. Remembered for each song. |
@@ -61,7 +70,7 @@ What happens next depends on what the app can find for that song:
 
 | The app has… | You get |
 | --- | --- |
-| Time-stamped lyrics only (most songs) | **Sing-along:** the words light up in time and you score for singing while they're up. Your voice is drawn as you sing, but the app has no melody to judge it against, so any note counts. |
+| Time-stamped lyrics only (most songs) | **Sing-along:** the words light up in time and you score for singing while they're up. Your voice is drawn rising and falling as you sing, but there are no note bars to aim for: the app has no melody for the song, so any note counts. |
 | A note chart from your iPhone | **Note scoring:** the full game, with a bar for every note, as in the built-in songs. These songs are marked "Note scoring" in the list. |
 | Neither | A message saying the song can't be sung yet. Another version of the same song often works. |
 
