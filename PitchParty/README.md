@@ -49,6 +49,7 @@ Medium, about half on Hard.
 | Siri Remote | During a song |
 | --- | --- |
 | Left / right | Move the lyrics earlier or later, 50 ms at a time, if they're out of time with the music. Remembered for each song. |
+| Up / down | The same in half-second steps, for when the lyrics are a long way out. |
 | Play/Pause | Pause |
 | Back | Stop and see the scores |
 
@@ -70,13 +71,13 @@ What happens next depends on what the app can find for that song:
 
 | The app has… | You get |
 | --- | --- |
-| Time-stamped lyrics only (most songs) | **Sing-along:** the words light up in time and you score for singing while they're up. Your voice is drawn rising and falling as you sing, but there are no note bars to aim for: the app has no melody for the song, so any note counts. |
+| Time-stamped lyrics only (most songs) | **Sing-along:** each line lights up at the moment it's sung in the recording and stays until the next one, and you score for singing while it's up. Your voice is drawn rising and falling as you sing, but there are no note bars to aim for: the app has no melody for the song, so any note counts. |
 | A note chart from your iPhone | **Note scoring:** the full game, with a bar for every note, as in the built-in songs. These songs are marked "Note scoring" in the list. |
 | Neither | A message saying the song can't be sung yet. Another version of the same song often works. |
 
 The lyrics come from [LRCLIB](https://lrclib.net), a free community lyrics
 database: the Apple TV sends it the song's title, artist, album and length,
-and nothing else. If the words are out of time with the music, left/right on
+and nothing else. Each song is looked up once and then kept on the Apple TV. If the words are out of time with the music, left/right on
 the remote moves them.
 
 ### Note charts (optional)

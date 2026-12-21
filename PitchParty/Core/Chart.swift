@@ -38,8 +38,14 @@ public struct Line: Equatable, Sendable {
     public var startBeat: Int { notes.first?.startBeat ?? 0 }
     public var endBeat: Int { notes.last?.endBeat ?? 0 }
     public var text: String { notes.map(\.text).joined().trimmingCharacters(in: .whitespaces) }
+    /// When set, this many beats of singing earn the line full marks. Used where the
+    /// line's time on screen is longer than its words take to sing.
+    public var quota: Int?
 
-    public init(notes: [Note]) { self.notes = notes }
+    public init(notes: [Note], quota: Int? = nil) {
+        self.notes = notes
+        self.quota = quota
+    }
 }
 
 /// A song's lyrics, timing and melody.

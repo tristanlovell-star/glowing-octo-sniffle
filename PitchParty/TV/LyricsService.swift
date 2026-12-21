@@ -32,15 +32,52 @@ enum LyricsService {
         return trimmed.isEmpty ? title : trimmed
     }
 
-    /// LRC text for the song, or nil if nobody has timed its lyrics.
+    struct Lyrics: Codable {
+        /// Time-stamped lyrics in LRC form.
+        var lrc: String
+        /// False when the lyrics were timed against a recording of a different length,
+        /// so they may drift against this one.
+        var sameRecording: Bool
+    }
+
+    /// Lyrics already looked up are kept on the Apple TV, so a song is only fetched once.
+    private static let folder: URL = {
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let folder = caches.appendingPathComponent("Lyrics", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }()
+
+    private static func file(title: String, artist: String, duration: TimeInterval?) -> URL {
+        let key = "\(Chart.matchKey(title))|\(Chart.matchKey(artist))|\(Int((duration ?? 0).rounded()))"
+        let name = key.unicodeScalars.map { String($0.value, radix: 36) }.joined(separator: "").suffix(120)
+        return folder.appendingPathComponent("\(name).json")
+    }
+
+    /// Time-stamped lyrics for the song, or nil if nobody has timed them.
     /// `duration` picks out the right recording, so the timing fits.
-    static func synced(title: String, artist: String, album: String?, duration: TimeInterval?) async throws -> String? {
-        // An exact match on this recording first.
-        if let duration, let album {
-            let query = ["track_name": title, "artist_name": artist, "album_name": album, "duration": String(Int(duration.rounded()))]
-            if let data = try await fetch("get", query), let record = try? JSONDecoder().decode(Record.self, from: data),
-               let lyrics = record.syncedLyrics, !lyrics.isEmpty {
-                return lyrics
+    static func synced(title: String, artist: String, album: String?, duration: TimeInterval?) async throws -> Lyrics? {
+        let saved = file(title: title, artist: artist, duration: duration)
+        if let data = try? Data(contentsOf: saved), let lyrics = try? JSONDecoder().decode(Lyrics.self, from: data) {
+            return lyrics
+        }
+        guard let found = try await lookUp(title: title, artist: artist, album: album, duration: duration) else { return nil }
+        try? JSONEncoder().encode(found).write(to: saved, options: .atomic)
+        return found
+    }
+
+    private static func lookUp(title: String, artist: String, album: String?, duration: TimeInterval?) async throws -> Lyrics? {
+        // An exact match on this recording first (the service allows a couple of seconds either way).
+        if let duration {
+            var queries: [[String: String]] = []
+            let seconds = String(Int(duration.rounded()))
+            if let album { queries.append(["track_name": title, "artist_name": artist, "album_name": album, "duration": seconds]) }
+            queries.append(["track_name": title, "artist_name": artist, "duration": seconds])
+            for query in queries {
+                if let data = try await fetch("get", query), let record = try? JSONDecoder().decode(Record.self, from: data),
+                   let lyrics = record.syncedLyrics, !lyrics.isEmpty, abs((record.duration ?? duration) - duration) <= 3 {
+                    return Lyrics(lrc: lyrics, sameRecording: true)
+                }
             }
         }
         // Otherwise the closest-length version of the same song.
@@ -52,9 +89,9 @@ enum LyricsService {
             }
         }
         let usable = candidates.filter { !($0.syncedLyrics ?? "").isEmpty }
-        guard let duration else { return usable.first?.syncedLyrics }
-        let best = usable.min { abs(($0.duration ?? 0) - duration) < abs(($1.duration ?? 0) - duration) }
-        guard let best, abs((best.duration ?? 0) - duration) <= 8 else { return nil }
-        return best.syncedLyrics
+        guard let duration else { return usable.first?.syncedLyrics.map { Lyrics(lrc: $0, sameRecording: false) } }
+        func gap(_ record: Record) -> Double { abs((record.duration ?? 0) - duration) }
+        guard let best = usable.min(by: { gap($0) < gap($1) }), let lyrics = best.syncedLyrics, gap(best) <= 12 else { return nil }
+        return Lyrics(lrc: lyrics, sameRecording: gap(best) <= 3)
     }
 }

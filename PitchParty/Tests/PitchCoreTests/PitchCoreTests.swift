@@ -317,16 +317,21 @@ final class LyricsTests: XCTestCase {
     func testBuildsASingAlongChart() throws {
         let chart = try XCTUnwrap(SyncedLyrics.chart(title: "T", artist: "A", lrc: Self.lrc))
         XCTAssertTrue(chart.isSingAlong)
-        XCTAssertEqual(chart.lines.map(\.text).first, "First line of words")
         XCTAssertEqual(chart.lines.count, 5)
+        XCTAssertEqual(chart.lines[0].text, "First line of words")
+        // The first line stays up from its time stamp until the pause marked at 14.5 s...
         XCTAssertEqual(chart.time(ofBeat: Double(chart.lines[0].startBeat)), 10, accuracy: 0.001)
-        // Four words over 2.4 s, ending well before the pause at 14.5 s.
-        XCTAssertEqual(chart.lines[0].notes.count, 4)
-        XCTAssertEqual(chart.time(ofBeat: Double(chart.lines[0].endBeat)), 12.4, accuracy: 0.001)
-        // A crowded half-second line still fits before the next one, with every word kept.
-        let crowded = chart.lines[2]
-        XCTAssertLessThanOrEqual(chart.time(ofBeat: Double(crowded.endBeat)), 23.0)
-        XCTAssertTrue(crowded.text.hasSuffix("eleven twelve"))
+        XCTAssertEqual(chart.time(ofBeat: Double(chart.lines[0].endBeat)), 14.5, accuracy: 0.001)
+        // ...and 1.7 s of singing (four words' worth) earns it full marks.
+        XCTAssertEqual(chart.lines[0].quota, 17)
+        // A line runs up to the next line's time stamp.
+        XCTAssertEqual(chart.time(ofBeat: Double(chart.lines[1].endBeat)), 22.5, accuracy: 0.001)
+        // A crowded half-second line can't ask for more singing than it has room for.
+        XCTAssertEqual(chart.lines[2].notes[0].length, 5)
+        XCTAssertEqual(chart.lines[2].quota, 5)
+        // Before a long break, and at the end, a line doesn't linger for ever.
+        XCTAssertEqual(chart.time(ofBeat: Double(chart.lines[3].endBeat)), 31, accuracy: 0.001)
+        XCTAssertEqual(chart.time(ofBeat: Double(chart.lines[4].endBeat)), 68, accuracy: 0.001)
         var last = Int.min
         for note in chart.allNotes {
             XCTAssertGreaterThanOrEqual(note.startBeat, last)
@@ -340,15 +345,25 @@ final class LyricsTests: XCTestCase {
     func testSingAlongScoresAnySinging() throws {
         let chart = try XCTUnwrap(SyncedLyrics.chart(title: "T", artist: "A", lrc: Self.lrc))
         var singer = ScoreKeeper(chart: chart, difficulty: .hard)
+        var brisk = ScoreKeeper(chart: chart, difficulty: .hard)
+        var half = ScoreKeeper(chart: chart, difficulty: .hard)
         var quiet = ScoreKeeper(chart: chart, difficulty: .hard)
         var t = 0.0
         while t < chart.lastNoteTime + 1 {
+            let line = chart.lines.first { chart.time(ofBeat: Double($0.startBeat)) <= t && t < chart.time(ofBeat: Double($0.endBeat)) }
+            let into = line.map { t - chart.time(ofBeat: Double($0.startBeat)) } ?? 0
             singer.add(time: t, midi: 52 + Float(Int(t) % 9))
+            // Sings each line's words at a natural pace, then stops until the next line.
+            brisk.add(time: t, midi: line.map { into < Double($0.quota ?? 0) / 10 + 0.05 ? 60 : nil } ?? nil)
+            half.add(time: t, midi: line.map { into < Double($0.quota ?? 0) / 20 ? 60 : nil } ?? nil)
             quiet.add(time: t, midi: nil)
             t += 0.02
         }
         XCTAssertEqual(singer.score, 10_000)
+        XCTAssertEqual(brisk.score, 10_000)
+        XCTAssertEqual(Double(half.score), 5_000, accuracy: 700)
         XCTAssertEqual(quiet.score, 0)
+        XCTAssertEqual(brisk.accuracy(ofLine: 0), 1)
         // The trace follows the voice rather than sitting on one row.
         XCTAssertGreaterThan(Set(singer.segments.map(\.midi)).count, 3)
     }

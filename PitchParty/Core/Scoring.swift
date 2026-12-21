@@ -73,7 +73,6 @@ public struct ScoreKeeper: Sendable {
     private let noteAtBeat: [Int]
     private var readings: [UInt16]
     private var hits: [UInt16]
-    private let totalWeight: Double
 
     /// A beat counts if at least this share of the readings during it were on the note.
     private static let beatShare = 0.4
@@ -96,15 +95,12 @@ public struct ScoreKeeper: Sendable {
         let last = notes.map(\.endBeat).max() ?? 0
         firstBeat = first
         var map = [Int](repeating: -1, count: max(0, last - first))
-        var total = 0.0
         for (i, note) in notes.enumerated() where lines?.contains(lineOfNote[i]) ?? true {
             for b in note.startBeat..<note.endBeat where map[b - first] == -1 {
                 map[b - first] = i
-                total += Self.weight(note.kind)
             }
         }
         noteAtBeat = map
-        totalWeight = total
         readings = [UInt16](repeating: 0, count: map.count)
         hits = [UInt16](repeating: 0, count: map.count)
     }
@@ -156,29 +152,40 @@ public struct ScoreKeeper: Sendable {
         }
     }
 
-    private func earned(in range: Range<Int>) -> (earned: Double, total: Double) {
+    /// What one line earned, and the most it could earn.
+    private func tally(ofLine index: Int) -> (earned: Double, total: Double) {
+        let line = chart.lines[index]
         var earned = 0.0, total = 0.0
-        for b in range {
+        for b in max(0, line.startBeat - firstBeat)..<min(noteAtBeat.count, line.endBeat - firstBeat) {
             let ni = noteAtBeat[b]
-            guard ni >= 0 else { continue }
+            guard ni >= 0, lineOfNote[ni] == index else { continue }
             let w = Self.weight(notes[ni].kind)
             total += w
             if readings[b] > 0 && Double(hits[b]) >= Double(readings[b]) * Self.beatShare { earned += w }
+        }
+        if let quota = line.quota {
+            total = min(total, Double(quota))
+            earned = min(earned, total)
         }
         return (earned, total)
     }
 
     /// 0 to 10,000.
     public var score: Int {
-        guard totalWeight > 0 else { return 0 }
-        return Int((Double(Self.maxScore) * earned(in: 0..<noteAtBeat.count).earned / totalWeight).rounded())
+        var earned = 0.0, total = 0.0
+        for index in chart.lines.indices {
+            let line = tally(ofLine: index)
+            earned += line.earned
+            total += line.total
+        }
+        guard total > 0 else { return 0 }
+        return Int((Double(Self.maxScore) * earned / total).rounded())
     }
 
     /// Share of a line that was sung on the note, 0 to 1. Nil for lines with nothing to score.
     public func accuracy(ofLine index: Int) -> Double? {
         guard chart.lines.indices.contains(index) else { return nil }
-        let line = chart.lines[index]
-        let r = earned(in: (line.startBeat - firstBeat)..<(line.endBeat - firstBeat))
+        let r = tally(ofLine: index)
         return r.total > 0 ? r.earned / r.total : nil
     }
 

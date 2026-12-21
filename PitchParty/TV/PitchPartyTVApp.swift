@@ -155,9 +155,10 @@ final class AppModel: ObservableObject {
             var chart: Chart?
             var failure = "Nobody has timed the lyrics for “\(song.title)” yet, so it can't be sung here. Try another version of the song, or another song."
             do {
-                if let lrc = try await LyricsService.synced(title: song.title, artist: song.artistName,
-                                                            album: song.albumTitle, duration: song.duration) {
-                    chart = SyncedLyrics.chart(title: song.title, artist: song.artistName, lrc: lrc)
+                if let lyrics = try await LyricsService.synced(title: song.title, artist: song.artistName,
+                                                               album: song.albumTitle, duration: song.duration) {
+                    chart = SyncedLyrics.chart(title: song.title, artist: song.artistName, lrc: lyrics.lrc)
+                    if !lyrics.sameRecording { chart?.headers["TIMING"] = "LOOSE" }
                 }
             } catch {
                 failure = "Couldn't reach the lyrics service. Check the Apple TV's internet connection and try again."

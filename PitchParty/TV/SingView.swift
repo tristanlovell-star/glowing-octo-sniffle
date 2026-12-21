@@ -76,6 +76,8 @@ struct SingView: View {
             switch direction {
             case .left: session.nudge(by: -0.05)
             case .right: session.nudge(by: 0.05)
+            case .down: session.nudge(by: -0.5)
+            case .up: session.nudge(by: 0.5)
             default: break
             }
         }
@@ -112,12 +114,16 @@ struct SingView: View {
 
     private var syncText: String {
         if session.offset == 0 {
+            if session.chart.headers["TIMING"] == "LOOSE" {
+                return "These lyrics were timed for another version, so may drift  ◀ ▶ ▲ ▼"
+            }
             if session.chart.isSingAlong { return "Sing-along: points for singing in time with the words  ◀ ▶" }
             if session.takingTurns { return "Versus: sing when your name is up  ◀ ▶" }
         }
         let ms = Int((session.offset * 1000).rounded())
         if ms == 0 { return "◀ ▶ move the lyrics if they're out of time" }
-        return "Lyrics \(abs(ms)) ms \(ms > 0 ? "later" : "earlier")  ◀ ▶"
+        let amount = abs(ms) >= 1000 ? String(format: "%.2f s", Double(abs(ms)) / 1000) : "\(abs(ms)) ms"
+        return "Lyrics \(amount) \(ms > 0 ? "later" : "earlier")  ◀ ▶ fine  ▲ ▼ half a second"
     }
 }
 
@@ -193,12 +199,13 @@ private struct Highway {
         // The notes to sing. A sing-along has no melody, so its words are just
         // marked along the bottom and the voices are free to roam above.
         if chart.isSingAlong {
-            for note in line.notes {
-                let start = x(chart.time(ofBeat: Double(note.startBeat)))
-                let end = x(chart.time(ofBeat: Double(note.endBeat)))
-                let rect = CGRect(x: start, y: size.height - 16, width: max(6, end - start - 4), height: 10)
-                let sung = chart.time(ofBeat: Double(note.startBeat)) <= now
-                context.fill(Path(roundedRect: rect, cornerRadius: 5), with: .color(.white.opacity(sung ? 0.7 : 0.22)))
+            // A bar for the line's time on screen, filling as it goes.
+            let track = CGRect(x: x(t0), y: size.height - 16, width: x(t1) - x(t0), height: 10)
+            context.fill(Path(roundedRect: track, cornerRadius: 5), with: .color(.white.opacity(0.2)))
+            let done = min(track.width, max(0, x(now) - x(t0)))
+            if done > 0 {
+                let filled = CGRect(x: track.minX, y: track.minY, width: max(10, done), height: 10)
+                context.fill(Path(roundedRect: filled, cornerRadius: 5), with: .color(.white.opacity(0.7)))
             }
         }
         for note in line.notes where !chart.isSingAlong {
