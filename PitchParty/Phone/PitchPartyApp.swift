@@ -11,7 +11,7 @@ struct PitchPartyApp: App {
                 MicView()
                     .tabItem { Label("Mic", systemImage: "mic.fill") }
                 SongsView()
-                    .tabItem { Label("Songs", systemImage: "music.note.list") }
+                    .tabItem { Label("Charts", systemImage: "music.note.list") }
             }
             .environmentObject(model)
             .preferredColorScheme(.dark)

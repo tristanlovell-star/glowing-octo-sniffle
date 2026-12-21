@@ -1,0 +1,21 @@
+# Pitch Party install page on fly.io. The app name is passed on the command line by the workflow.
+primary_region = "syd"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Sleeps when nobody is using it and wakes on the next request, so it costs next to nothing.
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "10s"
+    method = "GET"
+    path = "/healthz"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

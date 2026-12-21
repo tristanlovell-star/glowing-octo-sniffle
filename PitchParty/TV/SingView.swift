@@ -12,7 +12,7 @@ struct SingView: View {
             case .loading:
                 VStack(spacing: 24) {
                     ProgressView()
-                    Text(session.source == .appleMusic ? "Finding “\(session.chart.title)” on Apple Music…" : "Warming up the band…")
+                    Text(loadingText)
                         .font(.title3)
                 }
                 .focusable()
@@ -23,6 +23,14 @@ struct SingView: View {
             }
         }
         .onExitCommand { quit() }
+    }
+
+    private var loadingText: String {
+        switch session.source {
+        case .appleMusic: return "Finding “\(session.chart.title)” on Apple Music…"
+        case .track: return "Starting “\(session.chart.title)”…"
+        case .synth, .demo: return "Warming up the band…"
+        }
     }
 
     private func quit() {
@@ -94,6 +102,9 @@ struct SingView: View {
     }
 
     private var syncText: String {
+        if session.chart.isSingAlong && session.offset == 0 {
+            return "Sing-along: points for singing in time with the words  ◀ ▶"
+        }
         let ms = Int((session.offset * 1000).rounded())
         if ms == 0 { return "◀ ▶ move the lyrics if they're out of time" }
         return "Lyrics \(abs(ms)) ms \(ms > 0 ? "later" : "earlier")  ◀ ▶"
@@ -115,7 +126,7 @@ private struct FailedView: View {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 1100)
             HStack(spacing: 40) {
-                if session.source == .appleMusic {
+                if session.source != .synth, !session.chart.isSingAlong {
                     Button("Use the guide melody instead") { model.sing(session.chart, source: .synth) }
                 }
                 Button("Back to songs") { model.backToLobby() }

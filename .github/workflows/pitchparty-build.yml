@@ -8,6 +8,8 @@ on:
     paths:
       - "PitchParty/**"
       - "!PitchParty/TESTFLIGHT"
+      - "!PitchParty/INSTALL"
+      - "!PitchParty/Server/**"
       - "!PitchParty/**.md"
       - ".github/workflows/pitchparty-build.yml"
   workflow_dispatch:
@@ -104,6 +106,7 @@ jobs:
           shoot "Apple TV" "$TV" tv-lobby -PitchPartyDemo lobby
           shoot "Apple TV" "$TV" tv-sing -PitchPartyDemo sing
           shoot "Apple TV" "$TV" tv-results -PitchPartyDemo results
+          shoot "Apple TV" "$TV" tv-singalong -PitchPartyDemo singalong
           shoot "iPhone 1[0-9] \(" "$PHONE" phone-mic
           ls -la shots
 

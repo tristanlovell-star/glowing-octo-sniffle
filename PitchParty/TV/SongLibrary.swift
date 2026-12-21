@@ -56,6 +56,11 @@ final class SongLibrary: ObservableObject {
         imported.sort { ($0.chart.title, $0.chart.artist) < ($1.chart.title, $1.chart.artist) }
     }
 
+    /// A note chart from a phone for this song, if there is one.
+    func chart(title: String, artist: String) -> Chart? {
+        imported.first { $0.chart.matches(title: title, artist: artist) }?.chart
+    }
+
     func remove(key: String) {
         try? FileManager.default.removeItem(at: file(for: key))
         imported.removeAll { $0.chart.key == key }

@@ -110,7 +110,9 @@ public struct ScoreKeeper: Sendable {
         if hit && hits[b] < UInt16.max { hits[b] += 1 }
 
         // Hits are drawn on the note; misses where they were actually sung.
-        let shown = hit ? target : folded.rounded()
+        // Notes with no set pitch show whatever was sung.
+        let free = note.kind == .rap || note.kind == .freestyle
+        let shown = hit && !free ? target : folded.rounded()
         if var last = segments.last, last.noteIndex == ni, last.hit == hit,
            abs(last.midi - shown) < 0.5, time - last.end < 0.2, time >= last.end {
             last.end = time

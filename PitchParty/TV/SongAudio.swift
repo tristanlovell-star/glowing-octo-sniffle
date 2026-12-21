@@ -91,8 +91,13 @@ final class AppleMusicAudio: SongAudio {
     private let chart: Chart
     private let player = ApplicationMusicPlayer.shared
     private(set) var nowPlaying: String?
+    /// The song picked on the Apple Music screen, when there is one.
+    private let chosen: Song?
 
-    init(chart: Chart) { self.chart = chart }
+    init(chart: Chart, song: Song? = nil) {
+        self.chart = chart
+        chosen = song
+    }
 
     private static func simplified(_ s: String) -> String {
         s.lowercased().filter { $0.isLetter || $0.isNumber }
@@ -103,15 +108,21 @@ final class AppleMusicAudio: SongAudio {
         if let subscription = try? await MusicSubscription.current, !subscription.canPlayCatalogContent {
             throw SongAudioError.noSubscription
         }
-        var request = MusicCatalogSearchRequest(term: "\(chart.title) \(chart.artist)", types: [Song.self])
-        request.limit = 10
-        let songs = try await request.response().songs
-        let title = Self.simplified(chart.title), artist = Self.simplified(chart.artist)
-        // The chart was timed against the original recording, so prefer an exact match.
-        let match = songs.first { Self.simplified($0.title) == title && Self.simplified($0.artistName) == artist }
-            ?? songs.first { Self.simplified($0.title) == title }
-            ?? songs.first
-        guard let song = match else { throw SongAudioError.notFound("\(chart.title) – \(chart.artist)") }
+        let song: Song
+        if let chosen {
+            song = chosen
+        } else {
+            var request = MusicCatalogSearchRequest(term: "\(chart.title) \(chart.artist)", types: [Song.self])
+            request.limit = 10
+            let songs = try await request.response().songs
+            let title = Self.simplified(chart.title), artist = Self.simplified(chart.artist)
+            // The chart was timed against the original recording, so prefer an exact match.
+            let match = songs.first { Self.simplified($0.title) == title && Self.simplified($0.artistName) == artist }
+                ?? songs.first { Self.simplified($0.title) == title }
+                ?? songs.first
+            guard let match else { throw SongAudioError.notFound("\(chart.title) – \(chart.artist)") }
+            song = match
+        }
         nowPlaying = "\(song.title) – \(song.artistName)"
         player.queue = [song]
         try await player.prepareToPlay()

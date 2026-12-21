@@ -1,3 +1,4 @@
+import MusicKit
 import SwiftUI
 
 @main
@@ -31,6 +32,11 @@ struct Results: Equatable {
 
 enum Screen {
     case lobby
+    /// Choosing a song from Apple Music.
+    case music
+    /// Getting a chosen song ready (finding its lyrics).
+    case preparing(String)
+    case problem(String)
     case sing(GameSession)
     case results(Results)
 }
@@ -69,6 +75,11 @@ final class AppModel: ObservableObject {
         switch mode {
         case "sing":
             sing(song.chart, source: .demo(startAt: 7))
+        case "singalong":
+            let lrc = "[00:08.00] These are only pretend words\n[00:12.00] To show the sing-along screen\n[00:16.00] Any singing scores a point\n[00:20.00] So sing it loud and sing it clear\n[00:24.00] And then the song is over"
+            if let chart = SyncedLyrics.chart(title: "Any Song from Apple Music", artist: "Any Artist", lrc: lrc) {
+                sing(chart, source: .demo(startAt: 5))
+            }
         case "results":
             screen = .results(Results(chart: song.chart, source: .synth, players: [
                 PlayerResult(player: singers[0], score: 8640),
@@ -92,7 +103,10 @@ final class AppModel: ObservableObject {
                 var midi: Float?
                 if let index = session.keepers[singer.id]?.noteIndex(at: session.now) {
                     let target = Float(notes[index].pitch)
-                    if i == 0 {
+                    if session.chart.isSingAlong {
+                        // No melody to follow: each wanders around their own tune.
+                        midi = i == 0 ? 57 + 4 * Float(sin(host * 1.7)) : (index % 4 == 2 ? nil : 62 + 3 * Float(sin(host * 2.3)))
+                    } else if i == 0 {
                         // Mostly right, an octave down, with the odd wrong note.
                         midi = index % 7 == 3 ? target - 9 : target - 12 + 0.2 * Float(sin(host * 9))
                     } else if index % 5 != 1 {
@@ -121,6 +135,41 @@ final class AppModel: ObservableObject {
         sendStatus()
     }
 
+    private var preparing: Task<Void, Never>?
+
+    /// Sings a song picked from Apple Music. A note chart from a phone is used
+    /// if there is one; otherwise the lyrics are looked up and any singing scores.
+    func sing(_ song: Song) {
+        if let chart = library.chart(title: song.title, artist: song.artistName) {
+            sing(chart, source: .track(song))
+            return
+        }
+        screen = .preparing("Finding the lyrics for “\(song.title)”…")
+        preparing?.cancel()
+        preparing = Task { @MainActor [weak self] in
+            var chart: Chart?
+            var failure = "Nobody has timed the lyrics for “\(song.title)” yet, so it can't be sung here. Try another version of the song, or another song."
+            do {
+                if let lrc = try await LyricsService.synced(title: song.title, artist: song.artistName,
+                                                            album: song.albumTitle, duration: song.duration) {
+                    chart = SyncedLyrics.chart(title: song.title, artist: song.artistName, lrc: lrc)
+                }
+            } catch {
+                failure = "Couldn't reach the lyrics service. Check the Apple TV's internet connection and try again."
+            }
+            guard let self, !Task.isCancelled, case .preparing = self.screen else { return }
+            if let chart {
+                self.sing(chart, source: .track(song))
+            } else {
+                self.screen = .problem(failure)
+            }
+        }
+    }
+
+    func chooseFromAppleMusic() {
+        screen = .music
+    }
+
     private func showResults(of session: GameSession) {
         let players = server.players
             .map { PlayerResult(player: $0, score: session.score(for: $0.id)) }
@@ -130,6 +179,7 @@ final class AppModel: ObservableObject {
     }
 
     func backToLobby() {
+        preparing?.cancel()
         if case let .sing(session) = screen { session.stop() }
         server.keepDisconnected = false
         screen = .lobby
@@ -140,7 +190,7 @@ final class AppModel: ObservableObject {
     func sendStatus() {
         for player in server.players where player.connected {
             switch screen {
-            case .lobby:
+            case .lobby, .music, .preparing, .problem:
                 server.send(GameStatus(phase: .lobby), to: player.id)
             case let .sing(session):
                 server.send(GameStatus(phase: .singing, song: session.chart.title, score: session.score(for: player.id)), to: player.id)
@@ -161,6 +211,27 @@ struct RootView: View {
             switch model.screen {
             case .lobby:
                 LobbyView()
+            case .music:
+                AppleMusicView()
+            case let .preparing(message):
+                VStack(spacing: 24) {
+                    ProgressView()
+                    Text(message).font(.title3)
+                }
+                .focusable()
+                .onExitCommand { model.chooseFromAppleMusic() }
+            case let .problem(message):
+                VStack(spacing: 30) {
+                    Image(systemName: "text.badge.xmark")
+                        .font(.system(size: 70))
+                        .foregroundStyle(PlayerStyle.gold)
+                    Text(message)
+                        .font(.title3)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 1100)
+                    Button("Choose another song") { model.chooseFromAppleMusic() }
+                }
+                .onExitCommand { model.chooseFromAppleMusic() }
             case let .sing(session):
                 SingView(session: session).id(session.id)
             case let .results(results):

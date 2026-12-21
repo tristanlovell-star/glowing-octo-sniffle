@@ -1,8 +1,12 @@
 import Foundation
+import MusicKit
 import QuartzCore
 
 enum AudioSource: Equatable {
+    /// Apple Music, finding the song from the chart's title and artist.
     case appleMusic
+    /// Apple Music, playing a song chosen on the Apple Music screen.
+    case track(Song)
     case synth
     /// Silent, starting part-way through: for the demo mode that makes the screenshots.
     case demo(startAt: TimeInterval)
@@ -57,6 +61,7 @@ final class GameSession: ObservableObject {
         offset = UserDefaults.standard.double(forKey: Self.offsetKey(chart))
         switch source {
         case .appleMusic: audio = AppleMusicAudio(chart: chart)
+        case let .track(song): audio = AppleMusicAudio(chart: chart, song: song)
         case .synth: audio = SynthAudio(chart: chart)
         case let .demo(startAt): audio = SilentAudio(startAt: startAt)
         }

@@ -8,8 +8,6 @@ struct LobbyView: View {
     @Namespace private var focusSpace
 
     var body: some View {
-        // Start with the first song selected, not the difficulty button.
-        let firstSong = (library.imported.first ?? library.builtIn.first)?.id
         HStack(alignment: .top, spacing: 60) {
             VStack(alignment: .leading, spacing: 30) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -35,23 +33,36 @@ struct LobbyView: View {
                     .font(.title2.bold())
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 14) {
+                        Button {
+                            model.chooseFromAppleMusic()
+                        } label: {
+                            HStack(spacing: 20) {
+                                Image(systemName: "magnifyingglass")
+                                    .font(.title3)
+                                    .foregroundStyle(PlayerStyle.gold)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Choose from Apple Music")
+                                        .font(.headline)
+                                    Text("Search, top songs and your playlists")
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .prefersDefaultFocus(true, in: focusSpace)
                         if !library.imported.isEmpty {
-                            SectionTitle("From your iPhone")
+                            SectionTitle("Note charts from your iPhone")
                             ForEach(library.imported) { song in
                                 SongRow(song: song, badge: "Apple Music") { choosing = song }
-                                    .prefersDefaultFocus(song.id == firstSong, in: focusSpace)
                             }
-                            SectionTitle("Built in")
                         }
+                        SectionTitle("Built in")
                         ForEach(library.builtIn) { song in
                             SongRow(song: song, badge: nil) { model.sing(song.chart, source: .synth) }
-                                .prefersDefaultFocus(song.id == firstSong, in: focusSpace)
-                        }
-                        if library.imported.isEmpty {
-                            Text("To sing real songs from Apple Music, add song charts in the Pitch Party app on your iPhone. They appear here when the phone connects.")
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
-                                .padding(.top, 20)
                         }
                     }
                     .padding(.horizontal, 30)

@@ -294,3 +294,70 @@ final class MessageTests: XCTestCase {
         XCTAssertEqual(sync.tvTime(forPhoneTime: 1020), 20, accuracy: 0.001)
     }
 }
+
+final class LyricsTests: XCTestCase {
+    static let lrc = """
+    [ar:Somebody]
+    [length:03:10]
+    [00:10.00] First line of words
+    [00:14.50]
+    [00:20.00][01:00.00] Chorus
+    [00:22,5] A supercalifragilistic one two three four five six seven eight nine ten eleven twelve
+    [00:23.00] Next
+    """
+
+    func testParsesTimesAndSkipsTags() {
+        let entries = SyncedLyrics.parse(Self.lrc)
+        XCTAssertEqual(entries.map(\.time), [10, 14.5, 20, 22.5, 23, 60])
+        XCTAssertEqual(entries[0].text, "First line of words")
+        XCTAssertEqual(entries[1].text, "")
+        XCTAssertEqual(entries[5].text, "Chorus")
+    }
+
+    func testBuildsASingAlongChart() throws {
+        let chart = try XCTUnwrap(SyncedLyrics.chart(title: "T", artist: "A", lrc: Self.lrc))
+        XCTAssertTrue(chart.isSingAlong)
+        XCTAssertEqual(chart.lines.map(\.text).first, "First line of words")
+        XCTAssertEqual(chart.lines.count, 5)
+        XCTAssertEqual(chart.time(ofBeat: Double(chart.lines[0].startBeat)), 10, accuracy: 0.001)
+        // Four words over 2.4 s, ending well before the pause at 14.5 s.
+        XCTAssertEqual(chart.lines[0].notes.count, 4)
+        XCTAssertEqual(chart.time(ofBeat: Double(chart.lines[0].endBeat)), 12.4, accuracy: 0.001)
+        // A crowded half-second line still fits before the next one, with every word kept.
+        let crowded = chart.lines[2]
+        XCTAssertLessThanOrEqual(chart.time(ofBeat: Double(crowded.endBeat)), 23.0)
+        XCTAssertTrue(crowded.text.hasSuffix("eleven twelve"))
+        var last = Int.min
+        for note in chart.allNotes {
+            XCTAssertGreaterThanOrEqual(note.startBeat, last)
+            XCTAssertGreaterThan(note.length, 0)
+            XCTAssertEqual(note.kind, .rap)
+            last = note.endBeat
+        }
+        XCTAssertNil(SyncedLyrics.chart(title: "T", artist: "A", lrc: "no time stamps here"))
+    }
+
+    func testSingAlongScoresAnySinging() throws {
+        let chart = try XCTUnwrap(SyncedLyrics.chart(title: "T", artist: "A", lrc: Self.lrc))
+        var singer = ScoreKeeper(chart: chart, difficulty: .hard)
+        var quiet = ScoreKeeper(chart: chart, difficulty: .hard)
+        var t = 0.0
+        while t < chart.lastNoteTime + 1 {
+            singer.add(time: t, midi: 52 + Float(Int(t) % 9))
+            quiet.add(time: t, midi: nil)
+            t += 0.02
+        }
+        XCTAssertEqual(singer.score, 10_000)
+        XCTAssertEqual(quiet.score, 0)
+        // The trace follows the voice rather than sitting on one row.
+        XCTAssertGreaterThan(Set(singer.segments.map(\.midi)).count, 3)
+    }
+
+    func testMatching() throws {
+        XCTAssertEqual(Chart.matchKey("Don't Stop Me Now (Remastered 2011)"), "dontstopmenow")
+        XCTAssertEqual(Chart.matchKey("Song Title - Single Version [Live]"), "songtitle")
+        let chart = Chart(title: "Don't Stop Me Now", artist: "Queen", bpm: 100, gap: 0, lines: [])
+        XCTAssertTrue(chart.matches(title: "Don’t Stop Me Now - Remastered", artist: "QUEEN"))
+        XCTAssertFalse(chart.matches(title: "Don't Stop Me Now", artist: "Someone Else"))
+    }
+}

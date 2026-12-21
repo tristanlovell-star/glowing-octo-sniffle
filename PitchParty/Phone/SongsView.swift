@@ -12,18 +12,18 @@ struct SongsView: View {
                     Button {
                         importing = true
                     } label: {
-                        Label("Add song charts", systemImage: "plus.circle.fill")
+                        Label("Add note charts", systemImage: "plus.circle.fill")
                     }
                     if let message = model.importMessage {
                         Text(message).font(.footnote).foregroundStyle(.secondary)
                     }
                 } footer: {
-                    Text("A chart is a small text file with a song's lyrics, timing and melody, in the UltraStar format (.txt). Add them from the Files app. Pitch Party sends them to the Apple TV, which plays the song itself from Apple Music.")
+                    Text("Songs are chosen on the Apple TV, straight from Apple Music. Charts are an optional extra: a chart is a small text file (UltraStar format, .txt) with a song's melody, and with one the TV can score every note instead of just singing in time. Add them from the Files app and they're sent to the Apple TV.")
                 }
 
-                Section("Your songs") {
+                Section("Your note charts") {
                     if model.charts.isEmpty {
-                        Text("No charts yet. The Apple TV has a few built-in songs to start with.")
+                        Text("No charts yet. You don't need any to play.")
                             .foregroundStyle(.secondary)
                     }
                     ForEach(model.charts) { chart in
@@ -37,7 +37,7 @@ struct SongsView: View {
                     }
                 }
             }
-            .navigationTitle("Songs")
+            .navigationTitle("Note charts")
             .toolbar {
                 if !model.charts.isEmpty { EditButton() }
             }
