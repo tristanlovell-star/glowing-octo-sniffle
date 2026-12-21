@@ -5,7 +5,7 @@ struct LobbyView: View {
     @EnvironmentObject var server: PhoneServer
     @EnvironmentObject var library: SongLibrary
     @State private var choosing: SongEntry?
-    @Namespace private var focusSpace
+    @FocusState private var focus: String?
 
     var body: some View {
         HStack(alignment: .top, spacing: 60) {
@@ -53,7 +53,7 @@ struct LobbyView: View {
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .prefersDefaultFocus(true, in: focusSpace)
+                        .focused($focus, equals: "music")
                         if !library.imported.isEmpty {
                             SectionTitle("Note charts from your iPhone")
                             ForEach(library.imported) { song in
@@ -71,7 +71,8 @@ struct LobbyView: View {
             }
         }
         .padding(.top, 20)
-        .focusScope(focusSpace)
+        // Start on the song list, not the difficulty button.
+        .defaultFocus($focus, "music")
         .confirmationDialog(choosing?.chart.title ?? "", isPresented: Binding(get: { choosing != nil }, set: { if !$0 { choosing = nil } }), titleVisibility: .visible) {
             if let song = choosing {
                 Button("Sing with Apple Music") { model.sing(song.chart, source: .appleMusic) }
