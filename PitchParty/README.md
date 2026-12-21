@@ -34,7 +34,7 @@ below when you're off it. A gold bar is worth double. You can sing in any
 octave, so the same song works for high and low voices.
 
 A song is scored out of 10,000. **Difficulty** (on the main screen) sets how
-close to the note you need to be: within two semitones on Easy, about one on
+close to the note you need to be in songs with note scoring: within two semitones on Easy, about one on
 Medium, about half on Hard.
 
 | Siri Remote | During a song |
@@ -53,31 +53,48 @@ slide right.
 Christmas, Happy Birthday, Twinkle Twinkle, Brother John). The app plays
 their melody itself, so they work with nothing else set up.
 
-**Real songs from Apple Music:** the Apple TV app plays the actual recording
-from your Apple Music subscription. What it needs from you is a *chart* for
-each song: a small text file with the lyrics, their timing and the melody.
+**Any song from Apple Music:** choose **Choose from Apple Music** on the main
+screen, then search, browse the top songs or open one of your playlists. The
+Apple TV plays the real recording from your Apple Music subscription.
 
-- Charts use the **UltraStar** format (`.txt`), the common format for karaoke
-  games of this kind. Song charts made by its community are easy to find.
+What happens next depends on what the app can find for that song:
+
+| The app has… | You get |
+| --- | --- |
+| Time-stamped lyrics only (most songs) | **Sing-along:** the words light up in time and you score for singing while they're up. Your voice is drawn as you sing, but the app has no melody to judge it against, so any note counts. |
+| A note chart from your iPhone | **Note scoring:** the full game, with a bar for every note, as in the built-in songs. These songs are marked "Note scoring" in the list. |
+| Neither | A message saying the song can't be sung yet. Another version of the same song often works. |
+
+The lyrics come from [LRCLIB](https://lrclib.net), a free community lyrics
+database: the Apple TV sends it the song's title, artist, album and length,
+and nothing else. If the words are out of time with the music, left/right on
+the remote moves them.
+
+### Note charts (optional)
+
+A chart is a small text file with a song's lyrics, timing and melody, in the
+**UltraStar** format (`.txt`), the common format for karaoke games of this
+kind. Song charts made by its community are easy to find.
+
 - On the iPhone, save the `.txt` files to the Files app, then open Pitch
-  Party → **Songs** → **Add song charts**.
-- The phone sends its charts to the Apple TV each time it connects. They
-  show up under "From your iPhone".
-- Choosing one offers **Apple Music** (the real song) or the **guide melody**
-  (just the tune, no subscription needed).
+  Party → **Charts** → **Add note charts**.
+- The phone sends its charts to the Apple TV each time it connects.
+- Pick the song from Apple Music as usual and the chart is used
+  automatically. Charts are also listed on the main screen, where each can be
+  sung with Apple Music or with the **guide melody** (just the tune, no
+  subscription needed).
 
-The app finds the song on Apple Music from the chart's title and artist. A
-chart is timed against one particular recording, so if Apple Music's version
-starts a little earlier or later, use left/right on the remote to line the
-lyrics up. Only the first singer's part of a duet chart is used.
+A chart is timed against one particular recording, so if Apple Music's
+version starts a little earlier or later, use left/right on the remote to
+line it up. Only the first singer's part of a duet chart is used.
 
 ### Why not Apple Music's own lyrics and Sing mode?
 
 Apple doesn't let other apps read its time-synced lyrics, use its
 vocal-lowering Sing feature, or analyse the audio of its songs. And scoring
-needs to know which note each syllable is sung on, which Apple Music doesn't
-have in any form. So the music comes from Apple Music, and the lyrics and
-notes come from the chart.
+notes needs to know which note each syllable is sung on, which Apple Music
+doesn't have in any form. So the music comes from Apple Music, the words from
+LRCLIB, and the notes, where there are any, from a chart.
 
 ### Why iPhones, not Bluetooth microphones?
 
@@ -111,6 +128,28 @@ in App Store Connect.
 To use a different bundle ID, set the repository variable
 `PITCHPARTY_BUNDLE_ID`.
 
+## Installing on a child's iPhone (no TestFlight)
+
+Apple doesn't allow TestFlight for children under 13, so the iPhone app has a
+second route, the same one Spotter uses: the **Pitch Party Install** workflow
+builds the app for direct install and publishes it on a small
+[fly.io](https://fly.io) page. On the child's iPhone, open the page's
+`/install` address in Safari, type the family code, and tap Install.
+
+It reuses Spotter's repository secrets, so there is nothing new to set up:
+`FLY_API_TOKEN`, `SPOTTER_FAMILY_CODE` (the family code) and `SPOTTER_DEVICES`
+(the list of phones, one per line as `Name=identifier`). A phone has to be in
+that list before the build is made, so to add a phone, add it to the secret
+and publish again.
+
+To publish, bump the number in `PitchParty/INSTALL` and push (or run the
+workflow from the Actions tab once it's on the default branch). The run's
+summary shows the install page's address. Directly installed builds work for
+a year; publish again before then.
+
+The Apple TV app isn't part of this: it stays on TestFlight, installed from
+your own account on the family Apple TV.
+
 ## Building it on a Mac
 
 ```sh
@@ -139,7 +178,10 @@ swift test
 | How the note is worked out from the sound | `Core/Pitch.swift` |
 | The sound of the guide melody | `Core/GuideSynth.swift` |
 | The singing screen | `TV/SingView.swift` |
+| The Apple Music screen | `TV/AppleMusicView.swift` |
+| Where lyrics come from, and how they become a sing-along | `TV/LyricsService.swift`, `Core/Lyrics.swift` |
 | What the phones and the TV say to each other | `Core/Messages.swift` |
+| The kids' install page | `Server/server.js` |
 | Icons and Top Shelf image | `Tools/make_icons.py`, then run it |
 
 ## Project layout
@@ -149,6 +191,7 @@ Core/     Charts, pitch detection, scoring, messages, synth (plain Swift, both a
 Shared/   Singer colours (both apps)
 TV/       The Apple TV app
 Phone/    The iPhone microphone app
+Server/   The install page for phones that can't use TestFlight
 Songs/    Built-in song charts
 Tests/    Unit tests for Core
 Tools/    Scripts that build the songs and icons
@@ -157,6 +200,6 @@ Tools/    Scripts that build the songs and icons
 ## Notes
 
 - The built-in tunes are all in the public domain.
-- Charts for commercial songs contain their lyrics, which belong to the
-  songs' publishers. Using them at home is one thing; the app would need
-  licensed lyrics before it could go on the App Store.
+- Lyrics, whether from LRCLIB or inside a chart, belong to the songs'
+  publishers. Using them at home is one thing; the app would need licensed
+  lyrics before it could go on the App Store.
