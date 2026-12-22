@@ -86,16 +86,33 @@ struct MotionBackdrop: View {
         }
     }
 
-    private static let cube = Solid([-1, 1].flatMap { x in [-1, 1].flatMap { y in [-1, 1].map { z in (x: Double(x), y: Double(y), z: Double(z)) } } })
-    private static let octahedron = Solid([(1.4, 0, 0), (-1.4, 0, 0), (0, 1.4, 0), (0, -1.4, 0), (0, 0, 1.4), (0, 0, -1.4)].map { (x: $0.0, y: $0.1, z: $0.2) })
+    private typealias Corner = (x: Double, y: Double, z: Double)
+
+    private static let cube: Solid = {
+        var points: [Corner] = []
+        for x in [-1.0, 1.0] {
+            for y in [-1.0, 1.0] {
+                for z in [-1.0, 1.0] { points.append((x: x, y: y, z: z)) }
+            }
+        }
+        return Solid(points)
+    }()
+
+    private static let octahedron: Solid = {
+        let r = 1.4
+        let points: [Corner] = [(x: r, y: 0.0, z: 0.0), (x: -r, y: 0.0, z: 0.0), (x: 0.0, y: r, z: 0.0),
+                                (x: 0.0, y: -r, z: 0.0), (x: 0.0, y: 0.0, z: r), (x: 0.0, y: 0.0, z: -r)]
+        return Solid(points)
+    }()
+
     private static let icosahedron: Solid = {
         let p = 1.618
         var points: [(x: Double, y: Double, z: Double)] = []
         for a in [-1.0, 1.0] {
             for b in [-p, p] {
-                points.append((0, a, b))
-                points.append((a, b, 0))
-                points.append((b, 0, a))
+                points.append((x: 0.0, y: a, z: b))
+                points.append((x: a, y: b, z: 0.0))
+                points.append((x: b, y: 0.0, z: a))
             }
         }
         return Solid(points.map { (x: $0.x * 0.85, y: $0.y * 0.85, z: $0.z * 0.85) })
