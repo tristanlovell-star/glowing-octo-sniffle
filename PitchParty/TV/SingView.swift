@@ -52,11 +52,14 @@ struct SingView: View {
                     Highway(session: session, players: server.players, now: now, lineIndex: lineIndex)
                         .draw(in: &context, size: size)
                 }
+                // A dark panel keeps the bars clear of the moving background.
+                .background(.black.opacity(0.38), in: RoundedRectangle(cornerRadius: 28))
                 .padding(.vertical, 20)
                 LyricsView(chart: session.chart, now: now, lineIndex: lineIndex,
                            turn: turnPlayer(forLine: lineIndex),
                            nextTurn: turnPlayer(forLine: lineIndex.map { $0 + 1 }))
                     .frame(height: 290)
+                    .shadow(color: .black.opacity(0.9), radius: 6)
                 ScoreBar(session: session, players: server.players, now: now, lineIndex: lineIndex)
             }
         }

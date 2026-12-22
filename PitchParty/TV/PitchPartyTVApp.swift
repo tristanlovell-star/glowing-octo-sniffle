@@ -282,9 +282,16 @@ final class AppModel: ObservableObject {
 struct RootView: View {
     @EnvironmentObject var model: AppModel
 
+    /// Each song gets its own moving background; the menus share the calm one.
+    private var backdropScene: MotionBackdrop.Scene {
+        if case let .sing(session) = model.screen { return MotionBackdrop.scene(for: session.chart.key) }
+        return .waves
+    }
+
     var body: some View {
         ZStack {
             PlayerStyle.backdrop.ignoresSafeArea()
+            MotionBackdrop(scene: backdropScene).ignoresSafeArea()
             switch model.screen {
             case .lobby:
                 LobbyView()

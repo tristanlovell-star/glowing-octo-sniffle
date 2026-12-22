@@ -49,7 +49,7 @@ final class PhoneModel: ObservableObject {
 
     static func voiceGain(for voice: Double) -> Float {
         // The microphone's raw signal is quiet, so the top of the slider is a big boost.
-        voice <= 0.01 ? 0 : Float(0.5 * pow(16, voice))
+        voice <= 0.01 ? 0 : Float(0.5 * pow(40, voice))
     }
 
     private let mic = MicEngine()
