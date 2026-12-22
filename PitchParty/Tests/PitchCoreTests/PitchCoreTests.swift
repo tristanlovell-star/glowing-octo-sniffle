@@ -490,6 +490,8 @@ final class TeachTests: XCTestCase {
     func testLibraryMessagesRoundTrip() {
         let asked = PhoneMessage.library(ids: ["a1", "b2"])
         XCTAssertEqual(Wire.decode(PhoneMessage.self, from: Wire.encode(asked).dropLast()), asked)
+        let voice = PhoneMessage.voice(rate: 16_000, pcm: Data([1, 2, 3, 254]))
+        XCTAssertEqual(Wire.decode(PhoneMessage.self, from: Wire.encode(voice).dropLast()), voice)
         let wanted = TVMessage.wanted(ids: ["b2"])
         XCTAssertEqual(Wire.decode(TVMessage.self, from: Wire.encode(wanted).dropLast()), wanted)
         let chart = TVMessage.chart(text: "#TITLE:T\n")

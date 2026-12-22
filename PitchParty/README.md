@@ -80,6 +80,26 @@ database: the Apple TV sends it the song's title, artist, album and length,
 and nothing else. Each song is looked up once and then kept on the Apple TV. If the words are out of time with the music, left/right on
 the remote moves them.
 
+### Hearing yourselves
+
+Each iPhone has a **My voice through the TV** slider (off to start with).
+Slide it right and that singer's voice is played through the TV's speakers
+along with the music, as loud as their own slider says. The voice arrives a
+moment late, like an echo, because it travels over Wi-Fi and through the TV:
+keep it low. If it squeals, turn it down or step back from the TV.
+
+### The song list
+
+The main screen lists **Sung most here** first (the charts sung most often
+on this Apple TV), then **Popular on Apple Music now** (your charts that are
+in Apple Music's current top songs), then the built-in songs and every chart
+in alphabetical order.
+
+If a chart plays the wrong recording (a live version, a cover, a different
+song with the same name), choose **Wrong song playing? Choose the
+recording** when picking it, or **Wrong song?** on the results screen. Pick
+the right one from Apple Music's list and it's remembered for that song.
+
 ### Keep this tune
 
 After a sing-along song, the results screen offers **Keep this tune**. Pick

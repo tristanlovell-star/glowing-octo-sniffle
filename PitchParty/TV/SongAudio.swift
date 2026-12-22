@@ -41,6 +41,32 @@ extension SongAudio {
     var length: TimeInterval? { nil }
 }
 
+/// Which Apple Music recording goes with a chart, once someone has picked it.
+enum TrackChoice {
+    private static func key(_ chart: Chart) -> String { "PitchParty.track.\(chart.key)" }
+
+    static func id(for chart: Chart) -> String? { UserDefaults.standard.string(forKey: key(chart)) }
+
+    static func remember(_ song: Song, for chart: Chart) {
+        UserDefaults.standard.set(song.id.rawValue, forKey: key(chart))
+    }
+}
+
+/// How often each song has been sung on this Apple TV.
+enum PlayCount {
+    private static let key = "PitchParty.plays"
+
+    static func all() -> [String: Int] {
+        UserDefaults.standard.dictionary(forKey: key) as? [String: Int] ?? [:]
+    }
+
+    static func add(_ chart: Chart) {
+        var counts = all()
+        counts[chart.key, default: 0] += 1
+        UserDefaults.standard.set(counts, forKey: key)
+    }
+}
+
 /// Plays the chart's own melody with the built-in synth.
 final class SynthAudio: SongAudio {
     private let chart: Chart
@@ -118,6 +144,10 @@ final class AppleMusicAudio: SongAudio {
         let song: Song
         if let chosen {
             song = chosen
+        } else if let id = TrackChoice.id(for: chart),
+                  let saved = try? await MusicCatalogResourceRequest<Song>(matching: \.id, equalTo: MusicItemID(id)).response().items.first {
+            // The recording someone picked for this chart before.
+            song = saved
         } else {
             var request = MusicCatalogSearchRequest(term: "\(chart.title) \(chart.artist)", types: [Song.self])
             request.limit = 10

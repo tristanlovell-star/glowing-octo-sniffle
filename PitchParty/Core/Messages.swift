@@ -18,6 +18,8 @@ public enum PhoneMessage: Codable, Equatable, Sendable {
     case chart(text: String)
     /// The phone removed a chart from its library.
     case removeChart(key: String)
+    /// A moment of the singer's voice, to play through the TV: 16-bit mono sound at `rate` samples a second.
+    case voice(rate: Int, pcm: Data)
     /// Every chart the phone holds, by fingerprint. The TV answers with the ones it wants.
     case library(ids: [String])
 }

@@ -48,6 +48,8 @@ enum Screen {
     case lobby
     /// Choosing a song from Apple Music.
     case music
+    /// Choosing which Apple Music recording goes with a note chart.
+    case versions(Chart)
     /// Getting a chosen song ready (finding its lyrics).
     case preparing(String)
     case problem(String)
@@ -67,6 +69,7 @@ final class AppModel: ObservableObject {
 
     let server = PhoneServer()
     let library = SongLibrary()
+    private let voices = VoiceMixer()
 
     init() {
         mode = GameMode(rawValue: UserDefaults.standard.string(forKey: "PitchParty.mode") ?? "") ?? .together
@@ -78,6 +81,7 @@ final class AppModel: ObservableObject {
             guard let self, case let .sing(session) = self.screen else { return }
             session.addPitch(playerID: id, host: host, midi: midi)
         }
+        server.onVoice = { [weak self] id, rate, pcm in self?.voices.play(playerID: id, rate: rate, pcm: pcm) }
         server.onPlayersChanged = { [weak self] in self?.sendStatus() }
         server.start()
         if let demo = UserDefaults.standard.string(forKey: "PitchPartyDemo") { startDemo(demo) }
@@ -149,6 +153,7 @@ final class AppModel: ObservableObject {
 
     func sing(_ chart: Chart, source: AudioSource) {
         if case let .sing(old) = screen { old.stop() }
+        if case .demo = source {} else { PlayCount.add(chart) }
         let session = GameSession(chart: chart, source: source, difficulty: difficulty, mode: mode, players: server.players)
         session.onFinished = { [weak self, weak session] in
             guard let self, let session else { return }
@@ -167,7 +172,7 @@ final class AppModel: ObservableObject {
     /// if there is one; otherwise the lyrics are looked up and any singing scores.
     func sing(_ song: Song) {
         if let chart = library.chart(title: song.title, artist: song.artistName) {
-            sing(chart, source: .track(song))
+            sing(chart, version: song)
             return
         }
         screen = .preparing("Finding the lyrics for “\(song.title)”…")
@@ -234,6 +239,20 @@ final class AppModel: ObservableObject {
         screen = .results(results)
     }
 
+    /// Shows Apple Music's recordings of a chart's song, to pick the right one.
+    func chooseVersion(for chart: Chart) {
+        if case let .sing(session) = screen { session.stop() }
+        server.keepDisconnected = false
+        screen = .versions(chart)
+        sendStatus()
+    }
+
+    /// Sings a chart with a particular recording, and remembers the pairing.
+    func sing(_ chart: Chart, version song: Song) {
+        TrackChoice.remember(song, for: chart)
+        sing(chart, source: .track(song))
+    }
+
     func backToLobby() {
         preparing?.cancel()
         if case let .sing(session) = screen { session.stop() }
@@ -246,7 +265,7 @@ final class AppModel: ObservableObject {
     func sendStatus() {
         for player in server.players where player.connected {
             switch screen {
-            case .lobby, .music, .preparing, .problem:
+            case .lobby, .music, .versions, .preparing, .problem:
                 server.send(GameStatus(phase: .lobby), to: player.id)
             case let .sing(session):
                 let line = session.chart.lineIndex(at: session.now)
@@ -271,6 +290,8 @@ struct RootView: View {
                 LobbyView()
             case .music:
                 AppleMusicView()
+            case let .versions(chart):
+                VersionsView(chart: chart)
             case let .preparing(message):
                 VStack(spacing: 24) {
                     ProgressView()

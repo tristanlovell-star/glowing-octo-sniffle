@@ -23,6 +23,8 @@ final class PhoneServer: ObservableObject {
     var onPitch: ((String, Double, Float?) -> Void)?
     var onChart: ((String) -> Void)?
     var onRemoveChart: ((String) -> Void)?
+    /// (player, sample rate, 16-bit sound) for a singer who wants to be heard through the TV.
+    var onVoice: ((String, Int, Data) -> Void)?
     /// A phone listed its charts; call back with the ones to send.
     var onLibrary: (([String], @escaping ([String]) -> Void) -> Void)?
     var onPlayersChanged: (() -> Void)?
@@ -151,6 +153,9 @@ final class PhoneServer: ObservableObject {
 
         case let .removeChart(key):
             onRemoveChart?(key)
+
+        case let .voice(rate, pcm):
+            if let id = link.playerID { onVoice?(id, rate, pcm) }
 
         case let .library(ids):
             onLibrary?(ids) { [weak self, weak link] wanted in

@@ -12,6 +12,14 @@ final class MicEngine {
     /// Read from the audio thread; a slightly stale value is harmless.
     var silenceLevel: Float = 0.015
 
+    /// How loud this singer's voice is played through the TV. 0 sends nothing.
+    /// Read from the audio thread; a slightly stale value is harmless.
+    var voiceGain: Float = 0
+    /// (sample rate, 16-bit mono sound). Called on the audio thread.
+    var onVoice: ((Int, Data) -> Void)?
+    /// When the voice was last loud enough to send.
+    private var voiceHeardAt = 0.0
+
     /// (time on this phone's clock, note or nil, loudness). Called on the audio thread.
     var onReading: ((Double, Float?, Float) -> Void)?
 
@@ -74,6 +82,7 @@ final class MicEngine {
                 : hostNow() - Double(count) / sampleRate
             self.detector.silenceLevel = self.silenceLevel
             let samples = UnsafeBufferPointer(start: channels[0], count: count)
+            self.sendVoice(samples, sampleRate: sampleRate, at: start)
             self.slicer.append(samples, time: start, sampleRate: sampleRate) { window, centre in
                 let result = self.detector.detect(window)
                 self.onReading?(centre, result?.midi, result?.level ?? PitchDetector.level(of: window))
@@ -82,6 +91,32 @@ final class MicEngine {
         engine.prepare()
         try engine.start()
         running = true
+    }
+
+    /// Sends the sound itself to the TV while someone is singing, at a third or so
+    /// of the microphone's sample rate (plenty for a voice, and little to send).
+    private func sendVoice(_ samples: UnsafeBufferPointer<Float>, sampleRate: Double, at time: Double) {
+        let gain = voiceGain
+        guard gain > 0, let onVoice else { return }
+        // Only pass sound on while there's a voice (and for a moment after), so the
+        // TV's own music isn't picked up and played back again.
+        if PitchDetector.level(of: samples) >= silenceLevel { voiceHeardAt = time }
+        guard time - voiceHeardAt < 0.35 else { return }
+
+        let step = max(1, Int((sampleRate / 16_000).rounded()))
+        let frames = samples.count / step
+        guard frames > 0 else { return }
+        var data = Data(count: frames * 2)
+        data.withUnsafeMutableBytes { raw in
+            for i in 0..<frames {
+                var sum: Float = 0
+                for j in 0..<step { sum += samples[i * step + j] }
+                // Squash peaks gently rather than clipping them.
+                let shaped = tanhf(sum / Float(step) * gain)
+                raw.storeBytes(of: Int16(shaped.isFinite ? shaped * 32_000 : 0).littleEndian, toByteOffset: i * 2, as: Int16.self)
+            }
+        }
+        onVoice(Int((sampleRate / Double(step)).rounded()), data)
     }
 
     func stop() {

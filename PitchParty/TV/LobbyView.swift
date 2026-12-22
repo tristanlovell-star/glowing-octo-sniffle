@@ -1,3 +1,4 @@
+import MusicKit
 import SwiftUI
 
 struct LobbyView: View {
@@ -5,6 +6,7 @@ struct LobbyView: View {
     @EnvironmentObject var server: PhoneServer
     @EnvironmentObject var library: SongLibrary
     @State private var choosing: SongEntry?
+    @StateObject private var popular = PopularSongs()
     @FocusState private var focus: String?
 
     var body: some View {
@@ -65,20 +67,29 @@ struct LobbyView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .focused($focus, equals: "music")
-                        if library.imported.count > 150 {
-                            SectionTitle("\(library.imported.count) note charts loaded")
-                            Text("Pick any of those songs from Apple Music and it gets note bars.")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        } else if !library.imported.isEmpty {
-                            SectionTitle("Note charts from your iPhone")
-                            ForEach(library.imported) { song in
+                        let favourites = Self.favourites(in: library.imported)
+                        if !favourites.isEmpty {
+                            SectionTitle("Sung most here")
+                            ForEach(favourites) { song in
+                                SongRow(song: song, badge: "Apple Music") { choosing = song }
+                            }
+                        }
+                        let trending = popular.names.compactMap { library.entry(named: $0) }.prefix(25)
+                        if !trending.isEmpty {
+                            SectionTitle("Popular on Apple Music now")
+                            ForEach(Array(trending)) { song in
                                 SongRow(song: song, badge: "Apple Music") { choosing = song }
                             }
                         }
                         SectionTitle("Built in")
                         ForEach(library.builtIn) { song in
                             SongRow(song: song, badge: nil) { model.sing(song.chart, source: .synth) }
+                        }
+                        if !library.imported.isEmpty {
+                            SectionTitle("All note charts (\(library.imported.count))")
+                            ForEach(library.imported) { song in
+                                SongRow(song: song, badge: "Apple Music") { choosing = song }
+                            }
                         }
                     }
                     .padding(.horizontal, 30)
@@ -89,15 +100,54 @@ struct LobbyView: View {
         .padding(.top, 20)
         // Start on the song list, not the difficulty button.
         .defaultFocus($focus, "music")
+        .task { await popular.load() }
         .confirmationDialog(choosing?.chart.title ?? "", isPresented: Binding(get: { choosing != nil }, set: { if !$0 { choosing = nil } }), titleVisibility: .visible) {
             if let song = choosing {
                 Button("Sing with Apple Music") { model.sing(song.chart, source: .appleMusic) }
+                Button("Wrong song playing? Choose the recording") { model.chooseVersion(for: song.chart) }
                 Button("Sing with the guide melody") { model.sing(song.chart, source: .synth) }
                 Button("Cancel", role: .cancel) {}
             }
         } message: {
             Text("Apple Music plays the real song. The guide melody plays just the tune, and needs no subscription.")
         }
+    }
+}
+
+extension LobbyView {
+    /// The charts sung most often on this Apple TV, most sung first.
+    static func favourites(in songs: [SongEntry]) -> [SongEntry] {
+        let counts = PlayCount.all()
+        guard !counts.isEmpty else { return [] }
+        return Array(songs.filter { (counts[$0.chart.key] ?? 0) > 0 }
+            .sorted { (counts[$0.chart.key] ?? 0) > (counts[$1.chart.key] ?? 0) }
+            .prefix(10))
+    }
+}
+
+/// The songs most played on Apple Music at the moment, as names to match charts against.
+final class PopularSongs: ObservableObject {
+    @Published private(set) var names: [String] = []
+    private var loaded = false
+
+    @MainActor
+    func load() async {
+        // Only if Apple Music is already allowed: the lobby shouldn't be what asks.
+        guard !loaded, MusicAuthorization.currentStatus == .authorized else { return }
+        loaded = true
+        var request = MusicCatalogChartsRequest(kinds: [.mostPlayed], types: [Song.self])
+        request.limit = 50
+        guard var page = try? await request.response().songCharts.first?.items else {
+            loaded = false
+            return
+        }
+        var songs = Array(page)
+        while songs.count < 200, page.hasNextBatch, let next = try? await page.nextBatch() {
+            songs += next
+            page = next
+        }
+        var seen = Set<String>()
+        names = songs.map { SongLibrary.nameKey(title: $0.title, artist: $0.artistName) }.filter { seen.insert($0).inserted }
     }
 }
 

@@ -46,6 +46,13 @@ struct ResultsView: View {
                 } label: {
                     Label("Sing it again", systemImage: "arrow.counterclockwise")
                 }
+                if wrongSongPossible {
+                    Button {
+                        model.chooseVersion(for: results.chart)
+                    } label: {
+                        Label("Wrong song?", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                }
                 Button {
                     model.backToLobby()
                 } label: {
@@ -62,6 +69,17 @@ struct ResultsView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Their notes become the bars to aim for whenever this song is sung. Pick whoever sang it best.")
+        }
+    }
+}
+
+extension ResultsView {
+    /// A note chart sung with Apple Music can end up paired with the wrong recording.
+    var wrongSongPossible: Bool {
+        guard !results.chart.isBuiltIn, !results.chart.isSingAlong else { return false }
+        switch results.source {
+        case .appleMusic, .track: return true
+        case .synth, .demo: return false
         }
     }
 }

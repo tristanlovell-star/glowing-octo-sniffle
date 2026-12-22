@@ -179,9 +179,69 @@ struct AppleMusicView: View {
     }
 }
 
-private struct TrackRow: View {
+/// Apple Music's recordings of one song, to pick the one a note chart goes with.
+struct VersionsView: View {
+    @EnvironmentObject var model: AppModel
+    let chart: Chart
+    @State private var songs: [Song] = []
+    @State private var message: String? = "Looking in Apple Music…"
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Which recording of “\(chart.title)”?")
+                .font(.system(size: 50, weight: .heavy, design: .rounded))
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+            Text("Pick the one that matches the chart (usually the original single or album version, not a live one or a remix). It's remembered for this song.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            if let message {
+                Text(message)
+                    .foregroundStyle(.secondary)
+                    .focusable()
+            }
+            ScrollView {
+                LazyVStack(spacing: 14) {
+                    ForEach(songs) { song in
+                        Button {
+                            model.sing(chart, version: song)
+                        } label: {
+                            TrackRow(song: song, hasChart: false, remembered: song.id.rawValue == TrackChoice.id(for: chart))
+                        }
+                    }
+                }
+                .padding(.horizontal, 30)
+                .padding(.vertical, 20)
+            }
+            .padding(.horizontal, -30)
+        }
+        .padding(.top, 10)
+        .task { await load() }
+        .onExitCommand { model.backToLobby() }
+    }
+
+    @MainActor
+    private func load() async {
+        guard await MusicAuthorization.request() == .authorized else {
+            message = "Pitch Party isn't allowed to use Apple Music. Turn it on in Settings → Apps → Pitch Party."
+            return
+        }
+        var found: [Song] = []
+        for term in ["\(chart.title) \(chart.artist)", chart.title] where found.count < 5 {
+            var search = MusicCatalogSearchRequest(term: term, types: [Song.self])
+            search.limit = 25
+            let more = (try? await search.response().songs).map { Array($0) } ?? []
+            found += more.filter { song in !found.contains { $0.id == song.id } }
+        }
+        songs = found
+        message = found.isEmpty ? "Apple Music has nothing by that name." : nil
+    }
+}
+
+struct TrackRow: View {
     let song: Song
     let hasChart: Bool
+    var remembered = false
 
     var body: some View {
         HStack(spacing: 20) {
@@ -197,12 +257,17 @@ private struct TrackRow: View {
                 Text(song.title)
                     .font(.headline)
                     .lineLimit(1)
-                Text(song.artistName)
+                Text([song.artistName, song.albumTitle].compactMap { $0 }.joined(separator: " · "))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             Spacer()
+            if remembered {
+                Label("Chosen", systemImage: "checkmark.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(PlayerStyle.gold)
+            }
             if hasChart {
                 Label("Note scoring", systemImage: "star.fill")
                     .font(.caption)

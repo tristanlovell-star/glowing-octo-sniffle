@@ -72,7 +72,7 @@ final class SongLibrary: ObservableObject {
         return chart
     }
 
-    private static func nameKey(title: String, artist: String) -> String {
+    static func nameKey(title: String, artist: String) -> String {
         "\(Chart.matchKey(title))|\(Chart.matchKey(artist))"
     }
 
@@ -120,6 +120,11 @@ final class SongLibrary: ObservableObject {
     /// A note chart from a phone for this song, if there is one.
     func chart(title: String, artist: String) -> Chart? {
         byName[Self.nameKey(title: title, artist: artist)]
+    }
+
+    /// The chart for a simplified "title|artist" name, as made by `nameKey`.
+    func entry(named name: String) -> SongEntry? {
+        byName[name].map(SongEntry.init)
     }
 
     func remove(key: String) {

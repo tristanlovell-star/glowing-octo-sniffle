@@ -39,6 +39,19 @@ final class PhoneModel: ObservableObject {
         }
     }
 
+    /// How loud this singer's voice is through the TV: 0 (off) to 1.
+    @Published var voice: Double {
+        didSet {
+            UserDefaults.standard.set(voice, forKey: "PitchParty.voice")
+            mic.voiceGain = Self.voiceGain(for: voice)
+        }
+    }
+
+    static func voiceGain(for voice: Double) -> Float {
+        // The microphone's raw signal is quiet, so the top of the slider is a big boost.
+        voice <= 0.01 ? 0 : Float(0.5 * pow(16, voice))
+    }
+
     private let mic = MicEngine()
     private let tv: TVLink
     private var latest: (note: Float?, level: Float) = (nil, 0)
@@ -64,8 +77,16 @@ final class PhoneModel: ObservableObject {
         let savedName = defaults.string(forKey: "PitchParty.name") ?? ""
         name = savedName
         gate = defaults.object(forKey: "PitchParty.gate") as? Double ?? 0.5
+        voice = defaults.double(forKey: "PitchParty.voice")
         tv = TVLink(id: id, name: savedName)
         mic.silenceLevel = Self.silenceLevel(forGate: gate)
+        mic.voiceGain = Self.voiceGain(for: voice)
+        mic.onVoice = { [weak self] rate, pcm in
+            DispatchQueue.main.async {
+                guard let self, self.tv.isConnected else { return }
+                self.tv.send(.voice(rate: rate, pcm: pcm))
+            }
+        }
 
         tv.onState = { [weak self] state in self?.link = state }
         tv.onStatus = { [weak self] status in self?.status = status }

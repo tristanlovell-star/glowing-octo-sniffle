@@ -151,6 +151,13 @@ struct MicView: View {
                     .onSubmit { editingName = false }
             }
             VStack(alignment: .leading, spacing: 6) {
+                Text(model.voice <= 0.01 ? "My voice through the TV: off" : "My voice through the TV").font(.subheadline.bold())
+                Slider(value: $model.voice, in: 0...1)
+                Text("Slide right to hear yourself through the TV's speakers. It arrives a moment late, like an echo, so a little goes a long way. If it squeals, turn it down or move away from the TV.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            VStack(alignment: .leading, spacing: 6) {
                 Text("Ignore background sound").font(.subheadline.bold())
                 Slider(value: $model.gate, in: 0...1)
                 Text("If the note above jumps around when nobody is singing, slide right so the TV's music is ignored. If it misses your voice, slide left.")
