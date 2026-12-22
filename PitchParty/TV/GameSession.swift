@@ -84,7 +84,6 @@ final class GameSession: ObservableObject {
         case .synth: audio = SynthAudio(chart: chart)
         case let .demo(startAt): audio = SilentAudio(startAt: startAt)
         }
-        (audio as? AppleMusicAudio)?.onResolved = { [weak self] song in self?.align(to: song) }
         var starts = [0]
         for line in chart.lines { starts.append(starts[starts.count - 1] + line.notes.count) }
         lineStarts = starts
@@ -105,6 +104,7 @@ final class GameSession: ObservableObject {
     }
 
     func start() {
+        (audio as? AppleMusicAudio)?.onResolved = { [weak self] song in self?.align(to: song) }
         Task { @MainActor in
             do {
                 try await audio.start()
@@ -205,7 +205,7 @@ final class GameSession: ObservableObject {
         guard !chart.isSingAlong, !chart.isBuiltIn, chart.taughtBy == nil else { return }
         let key = "PitchParty.aligned.\(chart.key)"
         guard UserDefaults.standard.string(forKey: key) != song.id.rawValue else { return }
-        let chart = chart
+        let chart = self.chart
         Task { @MainActor [weak self] in
             guard let lyrics = try? await LyricsService.synced(title: song.title, artist: song.artistName,
                                                                album: song.albumTitle, duration: song.duration),
