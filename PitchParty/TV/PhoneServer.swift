@@ -23,6 +23,8 @@ final class PhoneServer: ObservableObject {
     var onPitch: ((String, Double, Float?) -> Void)?
     var onChart: ((String) -> Void)?
     var onRemoveChart: ((String) -> Void)?
+    /// A phone listed its charts; call back with the ones to send.
+    var onLibrary: (([String], @escaping ([String]) -> Void) -> Void)?
     var onPlayersChanged: (() -> Void)?
 
     /// While a song is on, a phone that drops out keeps its place and score.
@@ -149,6 +151,12 @@ final class PhoneServer: ObservableObject {
 
         case let .removeChart(key):
             onRemoveChart?(key)
+
+        case let .library(ids):
+            onLibrary?(ids) { [weak self, weak link] wanted in
+                guard let self, let link, !wanted.isEmpty else { return }
+                self.send(.wanted(ids: wanted), on: link)
+            }
         }
     }
 
@@ -209,6 +217,11 @@ final class PhoneServer: ObservableObject {
 
     func setDemoLive(_ playerID: String, midi: Float?, level: Float) {
         live[playerID] = Live(midi: midi, level: level, at: hostNow())
+    }
+
+    /// Gives every connected phone a chart to keep.
+    func share(chart text: String) {
+        for link in links where link.playerID != nil { send(.chart(text: text), on: link) }
     }
 
     func send(_ status: GameStatus, to playerID: String) {

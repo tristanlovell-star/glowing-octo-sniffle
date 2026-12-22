@@ -3,6 +3,7 @@ import SwiftUI
 struct ResultsView: View {
     @EnvironmentObject var model: AppModel
     let results: Results
+    @State private var choosingTune = false
 
     var body: some View {
         VStack(spacing: 36) {
@@ -25,7 +26,21 @@ struct ResultsView: View {
                 }
                 .frame(width: 1100)
             }
+            if let kept = results.kept {
+                Label(kept == "everyone" ? "Tune saved. This song now has note bars."
+                                         : "\(kept)'s tune is saved. This song now has note bars.",
+                      systemImage: "checkmark.circle.fill")
+                    .font(.headline)
+                    .foregroundStyle(PlayerStyle.gold)
+            }
             HStack(spacing: 40) {
+                if !results.tunes.isEmpty {
+                    Button {
+                        if results.tunes.count == 1 { model.keep(results.tunes[0]) } else { choosingTune = true }
+                    } label: {
+                        Label("Keep this tune", systemImage: "music.quarternote.3")
+                    }
+                }
                 Button {
                     model.sing(results.chart, source: results.source)
                 } label: {
@@ -40,6 +55,14 @@ struct ResultsView: View {
             .padding(.top, 10)
         }
         .onExitCommand { model.backToLobby() }
+        .confirmationDialog("Whose singing should be the tune?", isPresented: $choosingTune, titleVisibility: .visible) {
+            ForEach(results.tunes) { tune in
+                Button(tune.name) { model.keep(tune) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Their notes become the bars to aim for whenever this song is sung. Pick whoever sang it best.")
+        }
     }
 }
 

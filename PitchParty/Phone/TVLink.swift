@@ -16,6 +16,10 @@ final class TVLink {
     var onStatus: ((GameStatus) -> Void)?
     /// Called once the TV has let us in: the moment to send our songs.
     var onWelcome: (() -> Void)?
+    /// The TV asked for these charts (by fingerprint).
+    var onWanted: (([String]) -> Void)?
+    /// The TV sent a chart to keep.
+    var onChart: ((String) -> Void)?
 
     private let id: String
     var name: String
@@ -129,6 +133,10 @@ final class TVLink {
             send(.pong(id: id, phoneTime: hostNow()))
         case let .status(status):
             onStatus?(status)
+        case let .wanted(ids):
+            onWanted?(ids)
+        case let .chart(text):
+            onChart?(text)
         }
     }
 

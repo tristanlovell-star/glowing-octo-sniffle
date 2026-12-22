@@ -22,12 +22,26 @@ struct PlayerResult: Identifiable, Equatable {
     var id: String { player.id }
 }
 
-struct Results: Equatable {
+/// Someone's singing of a sing-along song, worked into a note chart that can be kept.
+struct Tune: Identifiable {
+    /// Whose singing it is.
+    let name: String
     let chart: Chart
+    var id: String { name }
+}
+
+struct Results: Equatable {
+    var chart: Chart
     let source: AudioSource
     let players: [PlayerResult]
+    /// After a sing-along song: the tunes that could be kept for it.
+    var tunes: [Tune] = []
+    /// Whose tune was kept, once one has been.
+    var kept: String?
 
-    static func == (a: Results, b: Results) -> Bool { a.chart.key == b.chart.key && a.players == b.players }
+    static func == (a: Results, b: Results) -> Bool {
+        a.chart.key == b.chart.key && a.players == b.players && a.kept == b.kept && a.tunes.count == b.tunes.count
+    }
 }
 
 enum Screen {
@@ -59,6 +73,7 @@ final class AppModel: ObservableObject {
         difficulty = Difficulty(rawValue: UserDefaults.standard.string(forKey: "PitchParty.difficulty") ?? "") ?? .easy
         server.onChart = { [weak self] text in self?.library.add(text) }
         server.onRemoveChart = { [weak self] key in self?.library.remove(key: key) }
+        server.onLibrary = { [weak self] ids, reply in self?.library.wanted(of: ids, reply: reply) }
         server.onPitch = { [weak self] id, host, midi in
             guard let self, case let .sing(session) = self.screen else { return }
             session.addPitch(playerID: id, host: host, midi: midi)
@@ -90,6 +105,12 @@ final class AppModel: ObservableObject {
                 PlayerResult(player: singers[0], score: 8640),
                 PlayerResult(player: singers[1], score: 6120),
             ]))
+        case "tune":
+            // The results of a sing-along song, where either singer's tune could be kept.
+            screen = .results(Results(chart: song.chart, source: .synth, players: [
+                PlayerResult(player: singers[0], score: 8640),
+                PlayerResult(player: singers[1], score: 6120),
+            ], tunes: singers.map { Tune(name: $0.name, chart: song.chart) }))
         default:
             break
         }
@@ -180,8 +201,37 @@ final class AppModel: ObservableObject {
         let players = server.players
             .map { PlayerResult(player: $0, score: session.score(for: $0.id)) }
             .sorted { $0.score > $1.score }
-        screen = .results(Results(chart: session.chart, source: session.source, players: players))
+        var results = Results(chart: session.chart, source: session.source, players: players)
+        if session.chart.isSingAlong {
+            if session.takingTurns {
+                // Each singer only sang their own lines: together they make the whole tune.
+                let everyone = session.takes.values.flatMap { $0 }
+                if let chart = TuneTeacher.chart(from: session.chart, samples: everyone, teacher: "everyone") {
+                    results.tunes = [Tune(name: "everyone", chart: chart)]
+                }
+            } else {
+                results.tunes = players.compactMap { result in
+                    guard let take = session.takes[result.player.id],
+                          let chart = TuneTeacher.chart(from: session.chart, samples: take, teacher: result.player.name) else { return nil }
+                    return Tune(name: result.player.name, chart: chart)
+                }
+            }
+        }
+        screen = .results(results)
         sendStatus()
+    }
+
+    /// Keeps someone's singing as the song's tune: from now on the song has note bars.
+    /// The phones get a copy, because the Apple TV's own storage isn't permanent.
+    func keep(_ tune: Tune) {
+        guard case var .results(results) = screen else { return }
+        let text = tune.chart.ultraStarText
+        library.add(text)
+        server.share(chart: text)
+        results.chart = tune.chart
+        results.tunes = []
+        results.kept = tune.name
+        screen = .results(results)
     }
 
     func backToLobby() {

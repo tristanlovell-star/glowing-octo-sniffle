@@ -47,6 +47,9 @@ final class GameSession: ObservableObject {
     private(set) var keepers: [String: ScoreKeeper] = [:]
     /// Each singer's latest note, for the dot at the playhead.
     private(set) var live: [String: (midi: Float, at: Double)] = [:]
+    /// For sing-along songs: every note each singer was heard singing, so a
+    /// good go can be kept as the song's tune.
+    private(set) var takes: [String: [(time: TimeInterval, midi: Float)]] = [:]
     /// First note index of each line, plus the total at the end.
     let lineStarts: [Int]
 
@@ -166,7 +169,9 @@ final class GameSession: ObservableObject {
     func addPitch(playerID: String, host: Double, midi: Float?) {
         guard phase == .playing, clock.started else { return }
         if keepers[playerID] == nil { keepers[playerID] = ScoreKeeper(chart: chart, difficulty: difficulty) }
-        keepers[playerID]?.add(time: chartTime(atHost: host), midi: midi)
+        let time = chartTime(atHost: host)
+        keepers[playerID]?.add(time: time, midi: midi)
+        if let midi, chart.isSingAlong { takes[playerID, default: []].append((time, midi)) }
         if let midi { live[playerID] = (midi, host) } else { live[playerID] = nil }
     }
 

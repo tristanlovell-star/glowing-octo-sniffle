@@ -6,7 +6,11 @@ struct StoredChart: Identifiable, Equatable {
     let key: String
     let title: String
     let artist: String
-    let text: String
+    /// Who sang the tune in, for charts made on the Apple TV.
+    let taughtBy: String?
+    /// Fingerprint of the file's text.
+    let fingerprint: String
+    let url: URL
     var id: String { key }
 }
 
@@ -65,10 +69,9 @@ final class PhoneModel: ObservableObject {
 
         tv.onState = { [weak self] state in self?.link = state }
         tv.onStatus = { [weak self] status in self?.status = status }
-        tv.onWelcome = { [weak self] in
-            guard let self else { return }
-            for chart in self.charts { self.tv.send(.chart(text: chart.text)) }
-        }
+        tv.onWelcome = { [weak self] in self?.offerCharts() }
+        tv.onWanted = { [weak self] ids in self?.sendCharts(ids) }
+        tv.onChart = { [weak self] text in self?.keep(taught: text) }
         mic.onReading = { [weak self] time, midi, level in
             // Audio thread: hop to the main queue to send and to update the meter.
             DispatchQueue.main.async {
@@ -119,59 +122,142 @@ final class PhoneModel: ObservableObject {
 
     // MARK: - Song charts
 
-    private func loadCharts() {
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let urls = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        charts = urls.compactMap { url in
-            guard let data = try? Data(contentsOf: url), let text = try? Chart.text(from: data) else { return nil }
-            return Self.stored(text)
-        }
-        .sorted { ($0.title, $0.artist) < ($1.title, $1.artist) }
+    private static let work = DispatchQueue(label: "PitchParty.charts", qos: .userInitiated)
+    private var chartsLoaded = false
+
+    private static func stored(_ text: String, at url: URL) -> StoredChart? {
+        guard let chart = try? Chart.parse(text) else { return nil }
+        return StoredChart(key: chart.key, title: chart.title, artist: chart.artist, taughtBy: chart.taughtBy,
+                           fingerprint: ChartID.of(text), url: url)
     }
 
-    private static func stored(_ text: String) -> StoredChart? {
-        guard let chart = try? Chart.parse(text) else { return nil }
-        return StoredChart(key: chart.key, title: chart.title, artist: chart.artist, text: text)
+    private static func sorted(_ charts: [StoredChart]) -> [StoredChart] {
+        charts.sorted { ($0.title.lowercased(), $0.artist.lowercased()) < ($1.title.lowercased(), $1.artist.lowercased()) }
+    }
+
+    private func loadCharts() {
+        let folder = folder
+        Self.work.async { [weak self] in
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let urls = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            var seen = Set<String>()
+            var found: [StoredChart] = []
+            for url in urls {
+                guard let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8),
+                      let chart = PhoneModel.stored(text, at: url), seen.insert(chart.key).inserted else { continue }
+                found.append(chart)
+            }
+            let charts = PhoneModel.sorted(found)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.charts = charts
+                self.chartsLoaded = true
+                self.offerCharts()
+            }
+        }
+    }
+
+    /// Tells the TV which charts are here. It asks for the ones it's missing.
+    private func offerCharts() {
+        guard chartsLoaded, tv.isConnected, !charts.isEmpty else { return }
+        tv.send(.library(ids: charts.map(\.fingerprint)))
+    }
+
+    private func sendCharts(_ fingerprints: [String]) {
+        let wanted = Set(fingerprints)
+        let urls = charts.filter { wanted.contains($0.fingerprint) }.map(\.url)
+        Self.work.async { [weak self] in
+            // A few at a time, so a big library doesn't flood the connection.
+            for batch in stride(from: 0, to: urls.count, by: 25) {
+                let texts = urls[batch..<min(batch + 25, urls.count)].compactMap { url in
+                    (try? Data(contentsOf: url)).flatMap { String(data: $0, encoding: .utf8) }
+                }
+                DispatchQueue.main.sync {
+                    guard let self, self.tv.isConnected else { return }
+                    for text in texts { self.tv.send(.chart(text: text)) }
+                }
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+        }
+    }
+
+    /// Every chart file in what was picked: single files, or whole folders searched all the way down.
+    private static func chartFiles(in urls: [URL]) -> [URL] {
+        var files: [URL] = []
+        for url in urls {
+            var isFolder: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder) else { continue }
+            if isFolder.boolValue {
+                let all = FileManager.default.enumerator(at: url, includingPropertiesForKeys: nil)
+                while let file = all?.nextObject() as? URL {
+                    if file.pathExtension.lowercased() == "txt" { files.append(file) }
+                }
+            } else {
+                files.append(url)
+            }
+        }
+        return files
     }
 
     func importCharts(from urls: [URL]) {
-        var added = 0, failed = 0
-        for url in urls {
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url), let text = try? Chart.text(from: data),
-                  let chart = Self.stored(text) else {
-                failed += 1
-                continue
+        importMessage = "Adding charts…"
+        let folder = folder
+        let existing = Dictionary(charts.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
+        Self.work.async { [weak self] in
+            let scoped = urls.filter { $0.startAccessingSecurityScopedResource() }
+            defer { scoped.forEach { $0.stopAccessingSecurityScopedResource() } }
+            var all = existing
+            var added = 0, failed = 0
+            for url in PhoneModel.chartFiles(in: urls) {
+                let target = folder.appendingPathComponent(UUID().uuidString + ".txt")
+                guard let data = try? Data(contentsOf: url), let text = try? Chart.text(from: data),
+                      let chart = PhoneModel.stored(text, at: target) else {
+                    failed += 1
+                    continue
+                }
+                if let old = all[chart.key] {
+                    if old.fingerprint == chart.fingerprint { continue }
+                    try? FileManager.default.removeItem(at: old.url)
+                }
+                guard (try? Data(text.utf8).write(to: target, options: .atomic)) != nil else {
+                    failed += 1
+                    continue
+                }
+                all[chart.key] = chart
+                added += 1
             }
-            delete(key: chart.key, tellTV: false)
-            let target = folder.appendingPathComponent(UUID().uuidString + ".txt")
-            guard (try? Data(text.utf8).write(to: target, options: .atomic)) != nil else {
-                failed += 1
-                continue
+            let charts = PhoneModel.sorted(Array(all.values))
+            let (wereAdded, didFail) = (added, failed)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.charts = charts
+                var parts: [String] = []
+                if wereAdded > 0 { parts.append("Added \(wereAdded) chart\(wereAdded == 1 ? "" : "s").") }
+                if didFail > 0 { parts.append("\(didFail) file\(didFail == 1 ? " wasn't a song chart" : "s weren't song charts") and \(didFail == 1 ? "was" : "were") skipped.") }
+                if parts.isEmpty { parts.append("Those charts were already here.") }
+                self.importMessage = parts.joined(separator: " ")
+                self.offerCharts()
             }
-            charts.append(chart)
-            added += 1
-            if tv.isConnected { tv.send(.chart(text: text)) }
-        }
-        charts.sort { ($0.title, $0.artist) < ($1.title, $1.artist) }
-        if failed > 0 {
-            importMessage = "\(failed) file\(failed == 1 ? " wasn't a song chart" : "s weren't song charts") and \(failed == 1 ? "was" : "were") skipped."
-        } else if added > 0 {
-            importMessage = nil
         }
     }
 
-    func delete(key: String, tellTV: Bool = true) {
-        guard charts.contains(where: { $0.key == key }) else { return }
-        let urls = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        for url in urls {
-            if let data = try? Data(contentsOf: url), let text = try? Chart.text(from: data),
-               let chart = try? Chart.parse(text), chart.key == key {
-                try? FileManager.default.removeItem(at: url)
-            }
+    /// A tune someone sang in on the Apple TV, sent here for safe keeping.
+    private func keep(taught text: String) {
+        let target = folder.appendingPathComponent(UUID().uuidString + ".txt")
+        guard let chart = Self.stored(text, at: target) else { return }
+        if let old = charts.first(where: { $0.key == chart.key }) {
+            if old.fingerprint == chart.fingerprint { return }
+            try? FileManager.default.removeItem(at: old.url)
+            charts.removeAll { $0.key == chart.key }
         }
+        guard (try? Data(text.utf8).write(to: target, options: .atomic)) != nil else { return }
+        charts = Self.sorted(charts + [chart])
+    }
+
+    func delete(key: String) {
+        guard let chart = charts.first(where: { $0.key == key }) else { return }
+        try? FileManager.default.removeItem(at: chart.url)
         charts.removeAll { $0.key == key }
-        if tellTV, tv.isConnected { tv.send(.removeChart(key: key)) }
+        if tv.isConnected { tv.send(.removeChart(key: key)) }
     }
 }

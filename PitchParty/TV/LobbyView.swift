@@ -65,7 +65,12 @@ struct LobbyView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .focused($focus, equals: "music")
-                        if !library.imported.isEmpty {
+                        if library.imported.count > 150 {
+                            SectionTitle("\(library.imported.count) note charts loaded")
+                            Text("Pick any of those songs from Apple Music and it gets note bars.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        } else if !library.imported.isEmpty {
                             SectionTitle("Note charts from your iPhone")
                             ForEach(library.imported) { song in
                                 SongRow(song: song, badge: "Apple Music") { choosing = song }

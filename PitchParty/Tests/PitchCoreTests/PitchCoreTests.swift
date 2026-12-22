@@ -420,3 +420,79 @@ final class VersusTests: XCTestCase {
         XCTAssertEqual(Wire.decode(TVMessage.self, from: old), .status(GameStatus(phase: .singing, song: "S", score: 5)))
     }
 }
+
+final class TeachTests: XCTestCase {
+    static let lrc = """
+    [00:05.00] One two three
+    [00:09.00] Four five six
+    [00:13.00] Seven eight
+    [00:17.00] Nine ten
+    """
+
+    /// Two notes at the start of each of the given lines: 0.6 s of C, then 0.6 s of E.
+    private func singing(_ chart: Chart, lines: [Int]) -> [(time: TimeInterval, midi: Float)] {
+        var samples: [(time: TimeInterval, midi: Float)] = []
+        for index in lines {
+            let start = chart.time(ofBeat: Double(chart.lines[index].startBeat)) + 0.1
+            for i in 0..<60 {
+                samples.append((start + Double(i) * 0.02, i < 30 ? 60 : 64))
+            }
+        }
+        return samples
+    }
+
+    func testTurnsSingingIntoNotes() throws {
+        let lyrics = try XCTUnwrap(SyncedLyrics.chart(title: "T", artist: "A", lrc: Self.lrc))
+        let samples = singing(lyrics, lines: [0, 1, 3])
+        let chart = try XCTUnwrap(TuneTeacher.chart(from: lyrics, samples: samples, teacher: "Alex"))
+
+        XCTAssertFalse(chart.isSingAlong)
+        XCTAssertEqual(chart.taughtBy, "Alex")
+        XCTAssertEqual(chart.key, lyrics.key)
+        XCTAssertEqual(chart.lines.count, 4)
+        XCTAssertEqual(chart.lines[0].notes.map(\.pitch), [60, 64])
+        XCTAssertEqual(chart.lines[0].text, "One two three")
+        XCTAssertEqual(chart.time(ofBeat: Double(chart.lines[0].startBeat)), 5.1, accuracy: 0.06)
+        XCTAssertEqual(chart.time(ofBeat: Double(chart.lines[0].endBeat)), 6.3, accuracy: 0.06)
+        // The line nobody sang keeps its words but isn't marked.
+        XCTAssertEqual(chart.lines[2].notes.map(\.kind), [.freestyle])
+        XCTAssertEqual(chart.lines[2].text, "Seven eight")
+
+        // Singing it the same way again scores well; singing other notes doesn't.
+        var same = ScoreKeeper(chart: chart, difficulty: .medium)
+        var other = ScoreKeeper(chart: chart, difficulty: .medium)
+        for sample in samples {
+            same.add(time: sample.time, midi: sample.midi)
+            other.add(time: sample.time, midi: sample.midi + 3)
+        }
+        XCTAssertGreaterThan(same.score, 8000)
+        XCTAssertLessThan(other.score, 1000)
+    }
+
+    func testTaughtChartSurvivesBeingWrittenOut() throws {
+        let lyrics = try XCTUnwrap(SyncedLyrics.chart(title: "My Song", artist: "Some Band", lrc: Self.lrc))
+        let chart = try XCTUnwrap(TuneTeacher.chart(from: lyrics, samples: singing(lyrics, lines: [0, 1, 2, 3]), teacher: "Sam"))
+        let read = try Chart.parse(chart.ultraStarText)
+        XCTAssertEqual(read.title, "My Song")
+        XCTAssertEqual(read.artist, "Some Band")
+        XCTAssertEqual(read.bpm, chart.bpm)
+        XCTAssertEqual(read.lines, chart.lines)
+        XCTAssertEqual(read.taughtBy, "Sam")
+        XCTAssertTrue(read.matches(title: "My Song (Remastered)", artist: "Some Band"))
+    }
+
+    func testNeedsEnoughSinging() throws {
+        let lyrics = try XCTUnwrap(SyncedLyrics.chart(title: "T", artist: "A", lrc: Self.lrc))
+        XCTAssertNil(TuneTeacher.chart(from: lyrics, samples: singing(lyrics, lines: [1]), teacher: "Alex"))
+        XCTAssertNil(TuneTeacher.chart(from: lyrics, samples: [], teacher: "Alex"))
+    }
+
+    func testLibraryMessagesRoundTrip() {
+        let asked = PhoneMessage.library(ids: ["a1", "b2"])
+        XCTAssertEqual(Wire.decode(PhoneMessage.self, from: Wire.encode(asked).dropLast()), asked)
+        let wanted = TVMessage.wanted(ids: ["b2"])
+        XCTAssertEqual(Wire.decode(TVMessage.self, from: Wire.encode(wanted).dropLast()), wanted)
+        let chart = TVMessage.chart(text: "#TITLE:T\n")
+        XCTAssertEqual(Wire.decode(TVMessage.self, from: Wire.encode(chart).dropLast()), chart)
+    }
+}

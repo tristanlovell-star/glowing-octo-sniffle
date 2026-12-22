@@ -80,6 +80,20 @@ database: the Apple TV sends it the song's title, artist, album and length,
 and nothing else. Each song is looked up once and then kept on the Apple TV. If the words are out of time with the music, left/right on
 the remote moves them.
 
+### Keep this tune
+
+After a sing-along song, the results screen offers **Keep this tune**. Pick
+whoever sang it best and the notes they sang become the song's bars: from
+then on, picking that song from Apple Music gives full note scoring against
+their version. In versus mode everyone's turns are joined into one tune.
+
+- The bars are only as right as the singing they came from. Lines nobody
+  sang keep their words but aren't scored.
+- The tune is saved on the Apple TV and on every iPhone connected at the
+  time (the Apple TV's own storage isn't permanent). It shows in the
+  phone's **Charts** tab as "tune sung by …"; delete it there to go back to
+  sing-along and teach it again.
+
 ### Note charts (optional)
 
 A chart is a small text file with a song's lyrics, timing and melody, in the
@@ -87,8 +101,12 @@ A chart is a small text file with a song's lyrics, timing and melody, in the
 kind. Song charts made by its community are easy to find.
 
 - On the iPhone, save the `.txt` files to the Files app, then open Pitch
-  Party → **Charts** → **Add note charts**.
-- The phone sends its charts to the Apple TV each time it connects.
+  Party → **Charts** → **Add charts or a whole folder**.
+- To load a big collection in one go, pick its top folder: every chart
+  inside it, at any depth, is added. Other files (music, pictures) are
+  ignored, and thousands of charts are fine.
+- Each time the phone connects, the Apple TV asks for any charts it doesn't
+  have yet.
 - Pick the song from Apple Music as usual and the chart is used
   automatically. Charts are also listed on the main screen, where each can be
   sung with Apple Music or with the **guide melody** (just the tune, no

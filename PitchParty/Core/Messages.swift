@@ -18,6 +18,8 @@ public enum PhoneMessage: Codable, Equatable, Sendable {
     case chart(text: String)
     /// The phone removed a chart from its library.
     case removeChart(key: String)
+    /// Every chart the phone holds, by fingerprint. The TV answers with the ones it wants.
+    case library(ids: [String])
 }
 
 /// What the Apple TV sends to a phone.
@@ -27,6 +29,10 @@ public enum TVMessage: Codable, Equatable, Sendable {
     case full
     case ping(id: Int)
     case status(GameStatus)
+    /// The charts (by fingerprint) the TV doesn't have yet.
+    case wanted(ids: [String])
+    /// A chart made on the TV from someone's singing, for the phone to keep.
+    case chart(text: String)
 }
 
 public struct GameStatus: Codable, Equatable, Sendable {
