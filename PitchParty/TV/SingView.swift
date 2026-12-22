@@ -120,6 +120,7 @@ struct SingView: View {
             if session.chart.isSingAlong { return "Sing-along: points for singing in time with the words  ◀ ▶" }
             if session.takingTurns { return "Versus: sing when your name is up  ◀ ▶" }
         }
+        if session.autoAligned { return "Lined up with this recording automatically  ◀ ▶ fine tune" }
         let ms = Int((session.offset * 1000).rounded())
         if ms == 0 { return "◀ ▶ move the lyrics if they're out of time" }
         let amount = abs(ms) >= 1000 ? String(format: "%.2f s", Double(abs(ms)) / 1000) : "\(abs(ms)) ms"

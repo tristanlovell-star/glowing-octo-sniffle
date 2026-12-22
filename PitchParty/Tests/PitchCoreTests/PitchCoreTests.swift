@@ -498,3 +498,50 @@ final class TeachTests: XCTestCase {
         XCTAssertEqual(Wire.decode(TVMessage.self, from: Wire.encode(chart).dropLast()), chart)
     }
 }
+
+final class AlignTests: XCTestCase {
+    static let words = ["Do not cry snowman", "Not in front of me", "Who will catch your tears", "If you can not catch me",
+                        "I want you to know", "That I am never leaving", "Do not cry snowman", "Do not leave me this way",
+                        "A puddle of water", "Can not hold me close"]
+
+    /// A chart with a line every four seconds from 10 s, each line two notes.
+    private func chart() throws -> Chart {
+        var text = "#TITLE:Song\n#ARTIST:Band\n#BPM:150\n#GAP:10000\n"
+        for (i, line) in Self.words.enumerated() {
+            let parts = line.split(separator: " ", maxSplits: 1).map(String.init)
+            if i > 0 { text += "- \(i * 40)\n" }
+            text += ": \(i * 40) 8 0 \(parts[0])\n: \(i * 40 + 10) 8 2  \(parts[1])\n"
+        }
+        return try Chart.parse(text + "E\n")
+    }
+
+    private func lyrics(shift: Double, joined: Bool = false) -> [SyncedLyrics.Entry] {
+        var entries: [SyncedLyrics.Entry] = []
+        var i = 0
+        while i < Self.words.count {
+            // Lyrics often put two of the chart's lines on one line, and are a little loose.
+            let wobble = Double(i % 3) * 0.1 - 0.1
+            if joined, i % 4 == 0, i + 1 < Self.words.count {
+                entries.append(.init(time: 10 + Double(i) * 4 + shift + wobble, text: Self.words[i] + ", " + Self.words[i + 1]))
+                i += 2
+            } else {
+                entries.append(.init(time: 10 + Double(i) * 4 + shift + wobble, text: Self.words[i] + "!"))
+                i += 1
+            }
+        }
+        return entries
+    }
+
+    func testFindsHowFarOutAChartIs() throws {
+        let chart = try chart()
+        XCTAssertEqual(try XCTUnwrap(ChartAligner.offset(of: chart, against: lyrics(shift: 5.7))), 5.7, accuracy: 0.15)
+        XCTAssertEqual(try XCTUnwrap(ChartAligner.offset(of: chart, against: lyrics(shift: -2.3, joined: true))), -2.3, accuracy: 0.15)
+        XCTAssertEqual(try XCTUnwrap(ChartAligner.offset(of: chart, against: lyrics(shift: 0))), 0, accuracy: 0.15)
+    }
+
+    func testGivesNoAnswerForOtherWords() throws {
+        let other = (0..<10).map { SyncedLyrics.Entry(time: 12 + Double($0) * 4, text: "Completely different words \($0)") }
+        XCTAssertNil(ChartAligner.offset(of: try chart(), against: other))
+        XCTAssertNil(ChartAligner.offset(of: try chart(), against: []))
+    }
+}

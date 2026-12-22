@@ -7,6 +7,11 @@ public enum SyncedLyrics {
         public var time: TimeInterval
         /// Empty for a pause between lines.
         public var text: String
+
+        public init(time: TimeInterval, text: String) {
+            self.time = time
+            self.text = text
+        }
     }
 
     public static func parse(_ lrc: String) -> [Entry] {

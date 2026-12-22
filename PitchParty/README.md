@@ -132,9 +132,14 @@ kind. Song charts made by its community are easy to find.
   sung with Apple Music or with the **guide melody** (just the tune, no
   subscription needed).
 
-A chart is timed against one particular recording, so if Apple Music's
-version starts a little earlier or later, use left/right on the remote to
-line it up. Only the first singer's part of a duet chart is used.
+A chart is timed against whatever copy of the song its author had, which
+can start seconds earlier or later than Apple Music's. The first time a
+chart is sung with a recording, the app looks up time-stamped lyrics for
+that exact recording, compares where each line falls, and shifts the chart
+to fit. That gets it to within a few tenths of a second; left/right on the
+remote fine-tunes from there (up/down for half-second steps, up to 30
+seconds either way), and the result is remembered. Songs with no
+time-stamped lyrics for that recording are left as they are. Only the first singer's part of a duet chart is used.
 
 ### Why not Apple Music's own lyrics and Sing mode?
 

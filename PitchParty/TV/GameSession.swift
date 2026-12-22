@@ -44,6 +44,9 @@ final class GameSession: ObservableObject {
         didSet { UserDefaults.standard.set(offset, forKey: Self.offsetKey(chart)) }
     }
 
+    /// True once the chart has been lined up with this recording automatically.
+    @Published private(set) var autoAligned = false
+
     private(set) var keepers: [String: ScoreKeeper] = [:]
     /// Each singer's latest note, for the dot at the playhead.
     private(set) var live: [String: (midi: Float, at: Double)] = [:]
@@ -81,6 +84,7 @@ final class GameSession: ObservableObject {
         case .synth: audio = SynthAudio(chart: chart)
         case let .demo(startAt): audio = SilentAudio(startAt: startAt)
         }
+        (audio as? AppleMusicAudio)?.onResolved = { [weak self] song in self?.align(to: song) }
         var starts = [0]
         for line in chart.lines { starts.append(starts[starts.count - 1] + line.notes.count) }
         lineStarts = starts
@@ -190,7 +194,28 @@ final class GameSession: ObservableObject {
     }
 
     func nudge(by seconds: Double) {
-        offset = max(-5, min(5, ((offset + seconds) * 1000).rounded() / 1000))
+        offset = max(-30, min(30, ((offset + seconds) * 1000).rounded() / 1000))
+    }
+
+    /// A note chart is timed against its author's copy of the song, which can start
+    /// seconds earlier or later than Apple Music's. The first time a chart meets a
+    /// recording, look up lyrics time-stamped for that recording and shift the chart
+    /// to fit them. Fine tuning with the remote carries on from there.
+    private func align(to song: Song) {
+        guard !chart.isSingAlong, !chart.isBuiltIn, chart.taughtBy == nil else { return }
+        let key = "PitchParty.aligned.\(chart.key)"
+        guard UserDefaults.standard.string(forKey: key) != song.id.rawValue else { return }
+        let chart = chart
+        Task { @MainActor [weak self] in
+            guard let lyrics = try? await LyricsService.synced(title: song.title, artist: song.artistName,
+                                                               album: song.albumTitle, duration: song.duration),
+                  lyrics.sameRecording,
+                  let shift = ChartAligner.offset(of: chart, against: SyncedLyrics.parse(lyrics.lrc)),
+                  let self, self.phase != .finished else { return }
+            UserDefaults.standard.set(song.id.rawValue, forKey: key)
+            self.offset = (shift * 1000).rounded() / 1000
+            self.autoAligned = true
+        }
     }
 
     func finish() {

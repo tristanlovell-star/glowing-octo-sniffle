@@ -124,6 +124,8 @@ final class AppleMusicAudio: SongAudio {
     private let player = ApplicationMusicPlayer.shared
     private(set) var nowPlaying: String?
     private(set) var length: TimeInterval?
+    /// Called on the main queue once the recording to play is known, before it starts.
+    var onResolved: ((Song) -> Void)?
     /// The song picked on the Apple Music screen, when there is one.
     private let chosen: Song?
 
@@ -162,6 +164,8 @@ final class AppleMusicAudio: SongAudio {
         }
         nowPlaying = "\(song.title) – \(song.artistName)"
         length = song.duration
+        let resolved = onResolved
+        await MainActor.run { resolved?(song) }
         player.queue = [song]
         try await player.prepareToPlay()
         try await player.play()
