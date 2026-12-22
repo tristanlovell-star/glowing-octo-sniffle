@@ -124,7 +124,13 @@ final class GameSession: ObservableObject {
 
     var now: TimeInterval { chartTime(atHost: hostNow()) }
 
-    var endTime: TimeInterval { chart.lastNoteTime + 3 }
+    /// When to go to the scores. A recording plays out its ending rather than
+    /// stopping on the last word, but a very long outro is cut at half a minute.
+    var endTime: TimeInterval {
+        let afterWords = chart.lastNoteTime + 3
+        guard let length = audio.length else { return afterWords }
+        return max(afterWords, min(chart.lastNoteTime + 30, length - offset - 0.7))
+    }
 
     @objc private func tick() {
         let reading = audio.reading()

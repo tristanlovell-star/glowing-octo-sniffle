@@ -33,6 +33,12 @@ protocol SongAudio: AnyObject {
     func pause()
     func resume()
     func stop()
+    /// How long the recording runs, when that's known.
+    var length: TimeInterval? { get }
+}
+
+extension SongAudio {
+    var length: TimeInterval? { nil }
 }
 
 /// Plays the chart's own melody with the built-in synth.
@@ -91,6 +97,7 @@ final class AppleMusicAudio: SongAudio {
     private let chart: Chart
     private let player = ApplicationMusicPlayer.shared
     private(set) var nowPlaying: String?
+    private(set) var length: TimeInterval?
     /// The song picked on the Apple Music screen, when there is one.
     private let chosen: Song?
 
@@ -124,6 +131,7 @@ final class AppleMusicAudio: SongAudio {
             song = match
         }
         nowPlaying = "\(song.title) – \(song.artistName)"
+        length = song.duration
         player.queue = [song]
         try await player.prepareToPlay()
         try await player.play()
