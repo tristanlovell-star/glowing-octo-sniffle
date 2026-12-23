@@ -21,6 +21,9 @@ struct SpotterApp: App {
             }
             .environmentObject(store)
             .tint(.orange)
+            #if SCREEN_TIME_LAB
+            .labSuggestions()
+            #endif
             .task {
                 // A workout in progress survives the app being closed: pick its Health session back up.
                 if store.demoScreen == nil { WatchBridge.shared.activate(store: store) }

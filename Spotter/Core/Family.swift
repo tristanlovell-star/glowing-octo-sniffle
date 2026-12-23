@@ -271,8 +271,21 @@ struct FamilyClient {
         if let name { body["name"] = name }
         if let avatar { body["avatar"] = avatar }
         if let pushToken { body["pushToken"] = pushToken }
+        #if SCREEN_TIME_LAB
+        // Lab builds are development builds, whose notifications go through Apple's test service.
+        if pushToken != nil { body["sandbox"] = true }
+        #endif
         _ = try await request("PUT", "api/me", body: body)
     }
+
+    #if SCREEN_TIME_LAB
+    /// Screen time lab only: asks the server to send a silent push to a phone running the lab build.
+    func labPush(to member: String?, action: String, value: Int, delay: Int) async throws {
+        var body: [String: Any] = ["action": action, "value": value, "delay": delay]
+        if let member { body["to"] = member }
+        _ = try await request("POST", "api/lab/push", body: body)
+    }
+    #endif
 
     func setGoal(title: String, km: Double, emoji: String, startDay: String) async throws {
         _ = try await request("PUT", "api/quest", body: ["title": title, "km": km, "emoji": emoji, "startDay": startDay])

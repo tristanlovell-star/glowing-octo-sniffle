@@ -175,6 +175,14 @@ struct SettingsView: View {
                     Text("Swipe a travel gym to train there again or delete it.")
                 }
 
+                #if SCREEN_TIME_LAB
+                Section {
+                    NavigationLink("Screen time lab") { ScreenTimeLabView() }
+                } footer: {
+                    Text("Only in the lab build. Not in TestFlight or family-install builds.")
+                }
+                #endif
+
                 Section {
                     Button("Erase everything and start again", role: .destructive) { confirmReset = true }
                 } footer: {

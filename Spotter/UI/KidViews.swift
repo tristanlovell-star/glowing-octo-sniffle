@@ -753,6 +753,14 @@ struct ParentArea: View {
                 Text("Pay the amount in Spriggy, then tap Mark paid so it shows on the Rewards tab. Points come from being active, sleeping well, and checking plates — whatever is on them.")
             }
 
+            #if SCREEN_TIME_LAB
+            Section {
+                NavigationLink("Screen time lab") { ScreenTimeLabView() }
+            } footer: {
+                Text("Only in the lab build. Not in TestFlight or family-install builds.")
+            }
+            #endif
+
             Section("Reward rules") {
                 LabeledContent("Dollars for 100 points") {
                     TextField("$", value: $store.data.rewards.dollarsPer100, format: .number)
