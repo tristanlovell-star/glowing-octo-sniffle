@@ -328,7 +328,8 @@ final class CaptureEngine {
             write(converted, energy: energy)
             segment?.end = now
             // (The count restarts when a long conversation is split, hence max.)
-            segment?.speechSeconds = max(segment?.speechSeconds ?? 0, logic.speech)
+            let spoken = max(segment?.speechSeconds ?? 0, logic.speech)
+            segment?.speechSeconds = spoken
         } else {
             preroll.append((converted, now))
             prerollSeconds += duration
