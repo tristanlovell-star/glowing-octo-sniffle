@@ -18,5 +18,7 @@ Spotter/App/Info.plist
 Spotter/build/
 Spotter/screenshots/
 Spotter/Watch/Info.plist
+Spotter/ScreenTime/*/Info.plist
+Spotter/build-lab/
 Spotter/Server/dist/
 Spotter/Server/data/

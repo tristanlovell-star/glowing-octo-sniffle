@@ -91,6 +91,174 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(BASE_BUNDLE_ID).watchkitapp
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
 
+  # ───────────── Screen time lab (spike) ─────────────
+  # A second copy of the app with the screen time lab switched on, plus the four Screen Time
+  # extensions. Installed from Xcode only. The Spotter target above is what TestFlight and the
+  # family install page build, and it contains none of this. See ScreenTime/CLAUDE.md.
+  SpotterLab:
+    type: application
+    platform: iOS
+    sources:
+      - App
+      - Core
+      - UI
+      - Shared
+      - path: Resources
+        buildPhase: resources
+      - ScreenTime/Shared
+      - ScreenTime/ReportShared
+      - ScreenTime/Lab
+    info:
+      path: ScreenTime/Lab/Info.plist
+      properties:
+        # The first block must stay the same as the Spotter target's.
+        CFBundleDisplayName: Spotter Lab
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        LSApplicationCategoryType: public.app-category.healthcare-fitness
+        NSAppleMusicUsageDescription: "Spotter controls Apple Music during your workout and notes what was playing for each set, to show which music you lift best to."
+        NSCameraUsageDescription: "Spotter uses the camera to photograph gym equipment, so it can build workouts around what's there, and your meals, to estimate their calories."
+        NSHealthShareUsageDescription: "Spotter reads your weight, heart rate, sleep, activity and workouts to tailor your training and judge recovery."
+        NSHealthUpdateUsageDescription: "Spotter saves your gym sessions to Apple Health as strength training workouts."
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        # Lab only.
+        AppGroupIdentifier: group.$(BASE_BUNDLE_ID)
+        UIBackgroundModes:
+          - remote-notification
+    entitlements:
+      path: ScreenTime/Lab/SpotterLab.entitlements
+      properties:
+        com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.background-delivery: true
+        aps-environment: development
+        com.apple.developer.family-controls: true
+        com.apple.developer.family-controls.app-and-website-usage: true
+        com.apple.security.application-groups:
+          - group.$(BASE_BUNDLE_ID)
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(BASE_BUNDLE_ID)
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) SCREEN_TIME_LAB
+    dependencies:
+      - target: SpotterWatch
+      - target: SpotterLabMonitor
+      - target: SpotterLabShield
+      - target: SpotterLabShieldAction
+      - target: SpotterLabReport
+
+  SpotterLabMonitor:
+    type: app-extension
+    platform: iOS
+    sources:
+      - ScreenTime/Monitor
+      - ScreenTime/Shared
+    info:
+      path: ScreenTime/Monitor/Info.plist
+      properties:
+        CFBundleDisplayName: Spotter Lab Monitor
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        AppGroupIdentifier: group.$(BASE_BUNDLE_ID)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.deviceactivity.monitor-extension
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).LabMonitorExtension
+    entitlements:
+      path: ScreenTime/Monitor/SpotterLabMonitor.entitlements
+      properties:
+        com.apple.developer.family-controls: true
+        com.apple.security.application-groups:
+          - group.$(BASE_BUNDLE_ID)
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(BASE_BUNDLE_ID).monitor
+        TARGETED_DEVICE_FAMILY: "1"
+
+  SpotterLabShield:
+    type: app-extension
+    platform: iOS
+    sources:
+      - ScreenTime/Shield
+      - ScreenTime/Shared
+    info:
+      path: ScreenTime/Shield/Info.plist
+      properties:
+        CFBundleDisplayName: Spotter Lab Shield
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        AppGroupIdentifier: group.$(BASE_BUNDLE_ID)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.ManagedSettingsUI.shield-configuration-service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).LabShieldConfiguration
+    entitlements:
+      path: ScreenTime/Shield/SpotterLabShield.entitlements
+      properties:
+        com.apple.developer.family-controls: true
+        com.apple.security.application-groups:
+          - group.$(BASE_BUNDLE_ID)
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(BASE_BUNDLE_ID).shield
+        TARGETED_DEVICE_FAMILY: "1"
+
+  SpotterLabShieldAction:
+    type: app-extension
+    platform: iOS
+    sources:
+      - ScreenTime/ShieldAction
+      - ScreenTime/Shared
+    info:
+      path: ScreenTime/ShieldAction/Info.plist
+      properties:
+        CFBundleDisplayName: Spotter Lab Shield Action
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        AppGroupIdentifier: group.$(BASE_BUNDLE_ID)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.ManagedSettings.shield-action-service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).LabShieldAction
+    entitlements:
+      path: ScreenTime/ShieldAction/SpotterLabShieldAction.entitlements
+      properties:
+        com.apple.developer.family-controls: true
+        com.apple.security.application-groups:
+          - group.$(BASE_BUNDLE_ID)
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(BASE_BUNDLE_ID).shieldaction
+        TARGETED_DEVICE_FAMILY: "1"
+
+  SpotterLabReport:
+    type: extensionkit-extension
+    platform: iOS
+    sources:
+      - ScreenTime/Report
+      - ScreenTime/ReportShared
+      - ScreenTime/Shared
+    info:
+      path: ScreenTime/Report/Info.plist
+      properties:
+        CFBundleDisplayName: Spotter Lab Report
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        AppGroupIdentifier: group.$(BASE_BUNDLE_ID)
+        EXAppExtensionAttributes:
+          EXExtensionPointIdentifier: com.apple.deviceactivityui.report-extension
+    entitlements:
+      path: ScreenTime/Report/SpotterLabReport.entitlements
+      properties:
+        com.apple.developer.family-controls: true
+        com.apple.security.application-groups:
+          - group.$(BASE_BUNDLE_ID)
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(BASE_BUNDLE_ID).report
+        TARGETED_DEVICE_FAMILY: "1"
+
   SpotterTests:
     type: bundle.unit-test
     platform: iOS
@@ -121,5 +289,11 @@ schemes:
     build:
       targets:
         SpotterWatch: all
+    run:
+      config: Debug
+  SpotterLab:
+    build:
+      targets:
+        SpotterLab: all
     run:
       config: Debug

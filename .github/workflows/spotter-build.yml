@@ -61,6 +61,23 @@ jobs:
             | tee build.log | grep -E "error:|warning: .*(deprecated|unavailable)|SPOTTER\||Test Case .*(failed)|Executed [0-9]+ tests|TEST (SUCCEEDED|FAILED)|BUILD (SUCCEEDED|FAILED)|\*\* " || true
           grep -q "TEST SUCCEEDED" build.log
 
+      # The screen time lab is a separate target that only ever gets installed from Xcode.
+      # Compiling it here catches mistakes without a phone; it isn't signed or shipped.
+      - name: Compile the screen time lab
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project Spotter.xcodeproj \
+            -scheme SpotterLab \
+            -configuration Debug \
+            -destination "id=$DEVICE" \
+            -derivedDataPath build-lab \
+            CODE_SIGNING_ALLOWED=NO \
+            | tee build-lab.log | grep -E "error:|warning: .*(deprecated|unavailable)|BUILD (SUCCEEDED|FAILED)|\*\* " || true
+          grep -q "BUILD SUCCEEDED" build-lab.log
+          ls build-lab/Build/Products/Debug-iphonesimulator/SpotterLab.app/PlugIns build-lab/Build/Products/Debug-iphonesimulator/SpotterLab.app/Extensions || true
+          rm -rf build-lab
+
       # Launches the app with sample data on each main screen and saves a picture of it,
       # so layout problems can be spotted without a phone.
       - name: Screenshots
