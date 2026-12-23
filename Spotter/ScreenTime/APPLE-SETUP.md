@@ -35,7 +35,7 @@ Open `com.tristanlovell.spotter` and tick:
 - **App Groups** → Configure → `group.com.tristanlovell.spotter`
 - **Family Controls (Development)**
 - Under **HealthKit** (already on): the nested **Background Delivery** option, if the portal shows
-  it. Apple documents this as an Xcode capability toggle that adds the
+  it. (It didn't; Xcode handles it.) Apple documents this as an Xcode capability toggle that adds the
   `com.apple.developer.healthkit.background-delivery` entitlement; no request to Apple is needed.
   If Xcode later says the profile lacks it, let Xcode regenerate the profile.
 
@@ -50,7 +50,11 @@ Account Holder must request it, and to "submit the same request" for each Screen
 Form: https://developer.apple.com/contact/request/family-controls-distribution
 (or Certificates, Identifiers & Profiles → the **Capability Requests** tab on each identifier).
 
-Submit it **five times**, once per bundle ID: the app and the four extensions. Suggested wording:
+**Status, 23 Dec 2026:** steps 1 to 5 are done. The form turned out to be one team-level request with
+no bundle ID or wording field, so it went in once. When Apple replies, check that Family Controls
+(Distribution) can be switched on for all five identifiers, and ask for any that are missing.
+
+If Apple asks what the app does, suggested wording:
 
 > Spotter is a family health app used by parents and their children. We are adding a screen time
 > coach for the children in a Family Sharing group. With a parent's approval on the child's device
