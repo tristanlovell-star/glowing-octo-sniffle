@@ -12,6 +12,6 @@ enum ServerConfig {
             return URL(string: typed.trimmingCharacters(in: .whitespaces))
         }
         #endif
-        address.isEmpty ? nil : URL(string: address)
+        return address.isEmpty ? nil : URL(string: address)
     }
 }
