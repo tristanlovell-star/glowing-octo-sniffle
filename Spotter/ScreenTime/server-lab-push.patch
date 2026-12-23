@@ -1,0 +1,83 @@
+diff --git a/Spotter/Server/server.js b/Spotter/Server/server.js
+index e1f4fc2..5a38ddf 100644
+--- a/Spotter/Server/server.js
++++ b/Spotter/Server/server.js
+@@ -446,6 +446,7 @@ const APNS = {
+   team: (process.env.APNS_TEAM_ID || "").trim(),
+   topic: (process.env.APNS_TOPIC || "").trim(),
+   host: process.env.APNS_HOST || "https://api.push.apple.com",
++  sandboxHost: process.env.APNS_SANDBOX_HOST || "https://api.sandbox.push.apple.com",
+ };
+ let apnsToken = { value: "", made: 0 };
+ 
+@@ -464,17 +465,27 @@ function apnsAuth() {
+ 
+ /** Sends one notification. Never throws: a failed push must not break the request that caused it. */
+ function push(member, title, body) {
++  deliver(member, "alert", { aps: { alert: { title, body }, sound: "default" } });
++}
++
++/** A push with nothing to show: it wakes the app briefly to pass it some data. Screen time lab only. */
++function pushSilent(member, data) {
++  deliver(member, "background", { aps: { "content-available": 1 }, ...data });
++}
++
++function deliver(member, type, payload) {
+   if (!member || !member.pushToken || !APNS.keyId || !APNS.key || !APNS.team || !APNS.topic) return;
+   try {
+-    const client = http2.connect(APNS.host);
++    // Apps installed from Xcode get their notifications through Apple's test service.
++    const client = http2.connect(member.pushSandbox ? APNS.sandboxHost : APNS.host);
+     client.on("error", () => {});
+     const request = client.request({
+       ":method": "POST",
+       ":path": `/3/device/${member.pushToken}`,
+       authorization: `bearer ${apnsAuth()}`,
+       "apns-topic": APNS.topic,
+-      "apns-push-type": "alert",
+-      "apns-priority": "10",
++      "apns-push-type": type,
++      "apns-priority": type === "alert" ? "10" : "5",
+       "content-type": "application/json",
+     });
+     let status = 0;
+@@ -493,7 +504,7 @@ function push(member, title, body) {
+     });
+     request.on("error", () => client.close());
+     request.setTimeout(10000, () => { request.close(); client.close(); });
+-    request.end(JSON.stringify({ aps: { alert: { title, body }, sound: "default" } }));
++    request.end(JSON.stringify(payload));
+   } catch (error) {
+     console.error("Push failed:", error.message);
+   }
+@@ -531,11 +542,29 @@ async function handleApi(req, res, url, ip) {
+     if (clean(body.name, 30)) me.name = clean(body.name, 30);
+     if (clean(body.avatar, 8)) me.avatar = clean(body.avatar, 8);
+     // The phone's address for push notifications, as Apple issued it.
+-    if (typeof body.pushToken === "string" && /^[0-9a-f]{32,200}$/i.test(body.pushToken)) me.pushToken = body.pushToken.toLowerCase();
++    if (typeof body.pushToken === "string" && /^[0-9a-f]{32,200}$/i.test(body.pushToken)) {
++      me.pushToken = body.pushToken.toLowerCase();
++      // Only the screen time lab build says this. Everyone else stays on the normal service.
++      if (body.sandbox === true) me.pushSandbox = true; else delete me.pushSandbox;
++    }
+     save();
+     return json(res, 200, { member: publicMember(me) });
+   }
+ 
++  // Screen time lab: a silent push, after a short wait, to a phone running the lab build.
++  // Grown-ups can send to anyone in the family; kids only to their own phone.
++  if (route === "POST /api/lab/push") {
++    const body = JSON.parse(await readBody(req, 8192) || "{}");
++    const target = body.to && me.role === "adult" ? db.members.find((m) => m.id === body.to) : me;
++    if (!target) return fail(res, 404, "That person isn't in the family.");
++    if (!target.pushToken || !target.pushSandbox) return fail(res, 400, "That phone isn't running the lab build with notifications on.");
++    const action = ["setting", "lift", "shield"].includes(body.action) ? body.action : "setting";
++    const value = Math.max(0, Math.min(9999, Math.round(Number(body.value) || 0)));
++    const delay = Math.max(0, Math.min(300, Math.round(Number(body.delay) || 0)));
++    setTimeout(() => pushSilent(target, { lab: { action, value } }), delay * 1000);
++    return json(res, 200, { ok: true, delay });
++  }
++
+   if (route === "DELETE /api/me") {
+     db.members = db.members.filter((m) => m.id !== me.id);
+     delete db.days[me.id];
