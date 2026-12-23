@@ -33,6 +33,15 @@ your first walk-through).
 | **Family** | Everyone's progress today against their own goal, cheers (with push notifications), and a shared goal you name yourselves, such as walking to Grandma's, that adds up the whole family's steps. Only activity is shared. Grown-ups can open each kid to see their quests, points and pocket money, send a message, mark pocket money as paid, or set a challenge for bonus points. |
 | **Travel mode** | Photograph a hotel gym and get a temporary program that mirrors your usual one with what's available. Your home program resumes where you left off. |
 
+## Screen time coach (spike phase)
+
+A family screen time coach is planned: instead of a blunt limit, it waits for a natural break, suggests
+something better to do, and rewards kids for taking the break. Nothing is built yet. The current work is
+a technical spike to find out what Apple's Screen Time APIs really allow.
+
+- Requirements: [Docs/screen-time-requirements.md](Docs/screen-time-requirements.md)
+- Apple developer account setup for the spike: [ScreenTime/APPLE-SETUP.md](ScreenTime/APPLE-SETUP.md)
+
 ## The AI coach (optional)
 
 Three features use Claude: recognising equipment in photos, designing the
