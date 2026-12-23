@@ -28,6 +28,8 @@ final class CaptureEngine {
     /// Both are called on the main thread.
     var onStatus: ((Status) -> Void)?
     var onSegment: ((CapturedSegment, URL) -> Void)?
+    /// A line for the diagnostics log: what the microphone has been hearing, and what was thrown away.
+    var onNote: ((String) -> Void)?
 
     private(set) var mode: Mode = .off
     let directory: URL
@@ -53,6 +55,10 @@ final class CaptureEngine {
     private var binFrames: Double = 0
     private var lastStatusAt = Date.distantPast
     private var lastHearing = false
+    private var heardSeconds: Double = 0
+    private var heardOpenSeconds: Double = 0
+    private var heardLevelSum: Double = 0
+    private var heardLoudest: Float = -120
 
     init(directory: URL, source: String) {
         self.directory = directory
@@ -95,6 +101,10 @@ final class CaptureEngine {
     func stop() {
         guard mode != .off else { return }
         stopEngine()
+        lock.lock()
+        let summary = heardSummary()
+        lock.unlock()
+        note(summary)
         finishSegment(logic.close())
         observers.forEach { NotificationCenter.default.removeObserver($0) }
         observers = []
@@ -233,6 +243,11 @@ final class CaptureEngine {
         }
         let speaking = gate.feed(level: level, duration: duration)
         let event = logic.feed(speaking: speaking, duration: duration)
+        heardSeconds += duration
+        if speaking { heardOpenSeconds += duration }
+        heardLevelSum += Double(level) * duration
+        heardLoudest = max(heardLoudest, level)
+        let summary = heardSeconds >= 300 ? heardSummary() : nil
         if event == .open { openSegment(at: preroll.first?.at ?? now) }
 
         if speaking, file != nil {
@@ -256,7 +271,26 @@ final class CaptureEngine {
         lock.unlock()
 
         if case .close = event { finishSegment(event) }
+        note(summary)
         publish(level: level, hearing: speaking)
+    }
+
+    /// Call with `lock` held. Sums up what has been heard since the last summary, then starts again.
+    private func heardSummary() -> String? {
+        guard heardSeconds >= 5 else { return nil }
+        let text = "Heard over \(Int(heardSeconds)) s: counted as speech \(Int(heardOpenSeconds)) s, "
+            + "typical level \(Int(heardLevelSum / heardSeconds)) dB, loudest \(Int(heardLoudest)) dB, "
+            + "background \(Int(gate.floor)) dB"
+        heardSeconds = 0
+        heardOpenSeconds = 0
+        heardLevelSum = 0
+        heardLoudest = -120
+        return text
+    }
+
+    private func note(_ text: String?) {
+        guard let text else { return }
+        DispatchQueue.main.async { self.onNote?(text) }
     }
 
     private func convert(_ buffer: AVAudioPCMBuffer, with converter: AVAudioConverter) -> AVAudioPCMBuffer? {
@@ -354,6 +388,7 @@ final class CaptureEngine {
         } else {
             try? FileManager.default.removeItem(at: url)
             try? FileManager.default.removeItem(at: Self.sidecar(for: url))
+            note("Dropped a burst of sound too short to be a conversation (\(Int(finished.speechSeconds)) s)")
         }
     }
 

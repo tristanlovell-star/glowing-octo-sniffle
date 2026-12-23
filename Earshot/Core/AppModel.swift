@@ -75,6 +75,7 @@ final class AppModel: ObservableObject {
 
         engine.onStatus = { [weak self] status in self?.received(status) }
         engine.onSegment = { [weak self] segment, _ in self?.ingest(segment) }
+        engine.onNote = { Log.add($0) }
         UIDevice.current.isBatteryMonitoringEnabled = true
     }
 
