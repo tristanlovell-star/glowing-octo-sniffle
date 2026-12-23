@@ -35,6 +35,7 @@ final class AppModel: ObservableObject {
     private var packing = false
     private var lastHeartbeat = Date.distantPast
     private var lastRetry = Date.distantPast
+    private var rescueTask = UIBackgroundTaskIdentifier.invalid
     private var listeningSince: Date?
     private var sentState = LinkState()
 
@@ -76,6 +77,7 @@ final class AppModel: ObservableObject {
         engine.onStatus = { [weak self] status in self?.received(status) }
         engine.onSegment = { [weak self] segment, _ in self?.ingest(segment) }
         engine.onNote = { Log.add($0) }
+        engine.onTrouble = { [weak self] trouble in self?.microphoneTrouble(trouble) }
         UIDevice.current.isBatteryMonitoringEnabled = true
     }
 
@@ -165,6 +167,7 @@ final class AppModel: ObservableObject {
                 engine.configure(gate: settings.gate, logic: settings.segments)
                 try engine.start()
                 Log.add("Listening started")
+                _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
                 listeningSince = Date()
                 pausedUntil = nil
                 notice = nil
@@ -174,6 +177,32 @@ final class AppModel: ObservableObject {
                 Log.add("Couldn't start listening: \(error.localizedDescription)")
             }
         }
+    }
+
+    /// The microphone has gone quiet when it shouldn't have. Buys time in the background for the
+    /// restart attempts, and if it's still quiet in two minutes, tells the owner.
+    private func microphoneTrouble(_ trouble: Bool) {
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: ["earshot.deaf"])
+        if rescueTask != .invalid {
+            UIApplication.shared.endBackgroundTask(rescueTask)
+            rescueTask = .invalid
+        }
+        guard trouble else {
+            center.removeDeliveredNotifications(withIdentifiers: ["earshot.deaf"])
+            return
+        }
+        rescueTask = UIApplication.shared.beginBackgroundTask(withName: "earshot.rescue") { [weak self] in
+            guard let self, self.rescueTask != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(self.rescueTask)
+            self.rescueTask = .invalid
+        }
+        let content = UNMutableNotificationContent()
+        content.title = "Earshot has stopped listening"
+        content.body = "Something else took the microphone and it hasn't come back. Open Earshot to start listening again."
+        content.sound = .default
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 120, repeats: false)
+        center.add(UNNotificationRequest(identifier: "earshot.deaf", content: content, trigger: trigger))
     }
 
     func stopListening() {

@@ -30,6 +30,9 @@ final class CaptureEngine {
     var onSegment: ((CapturedSegment, URL) -> Void)?
     /// A line for the diagnostics log: what the microphone has been hearing, and what was thrown away.
     var onNote: ((String) -> Void)?
+    /// True when listening is meant to be on but no sound is arriving (something else has the
+    /// microphone, or the audio system stopped); false once it is flowing again.
+    var onTrouble: ((Bool) -> Void)?
 
     private(set) var mode: Mode = .off
     let directory: URL
@@ -55,6 +58,10 @@ final class CaptureEngine {
     private var binFrames: Double = 0
     private var lastStatusAt = Date.distantPast
     private var lastHearing = false
+    private var lastBufferAt = Date()
+    private var watchdog: Timer?
+    private var failedRevivals = 0
+    private var inTrouble = false
     private var heardSeconds: Double = 0
     private var heardOpenSeconds: Double = 0
     private var heardLevelSum: Double = 0
@@ -94,12 +101,18 @@ final class CaptureEngine {
         lock.lock()
         paused = false
         gate.reset()
+        lastBufferAt = Date()
         lock.unlock()
+        failedRevivals = 0
+        startWatchdog()
         setMode(.listening)
     }
 
     func stop() {
         guard mode != .off else { return }
+        watchdog?.invalidate()
+        watchdog = nil
+        setTrouble(false)
         stopEngine()
         lock.lock()
         let summary = heardSummary()
@@ -183,6 +196,7 @@ final class CaptureEngine {
                 self.lock.unlock()
                 self.finishSegment(event)
                 self.setMode(.interrupted)
+                self.setTrouble(true)
             } else {
                 self.recover()
             }
@@ -190,8 +204,7 @@ final class CaptureEngine {
         // The audio hardware changed (headphones plugged in, CarPlay): the engine stops and must be rebuilt.
         observers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
             guard let self, self.mode == .listening || self.mode == .paused else { return }
-            self.stopEngine()
-            try? self.startEngine()
+            self.revive(because: "the audio hardware changed")
         })
         #if os(iOS)
         observers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
@@ -206,10 +219,64 @@ final class CaptureEngine {
         do {
             try AVAudioSession.sharedInstance().setActive(true)
             try startEngine()
+            lock.lock()
+            lastBufferAt = Date()
+            lock.unlock()
             setMode(.listening)
+            setTrouble(false)
         } catch {
-            // Still busy (e.g. the call hasn't ended). The app retries when it next comes to the front.
+            // Still busy (e.g. the call hasn't ended). The watchdog keeps trying.
         }
+    }
+
+    /// Checks every few seconds that sound is actually arriving. The audio system can stop delivering
+    /// it without saying so (a route change that fails to restart, for one), and an interruption
+    /// doesn't always announce its end; either way this starts listening again.
+    private func startWatchdog() {
+        watchdog?.invalidate()
+        let timer = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            switch self.mode {
+            case .interrupted:
+                self.recover()
+            case .listening, .paused:
+                self.lock.lock()
+                let quietFor = Date().timeIntervalSince(self.lastBufferAt)
+                self.lock.unlock()
+                if quietFor > 4 { self.revive(because: "no sound arrived for \(Int(quietFor)) s") }
+                else if self.inTrouble { self.setTrouble(false) }
+            case .off:
+                break
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        watchdog = timer
+    }
+
+    /// Rebuilds the audio engine. If that fails the watchdog tries again in a few seconds.
+    private func revive(because reason: String) {
+        stopEngine()
+        lock.lock()
+        lastBufferAt = Date()
+        lock.unlock()
+        do {
+            try AVAudioSession.sharedInstance().setActive(true)
+            try startEngine()
+            note("Microphone restarted (\(reason))" + (failedRevivals > 0 ? " after \(failedRevivals) failed tries" : ""))
+            failedRevivals = 0
+        } catch {
+            failedRevivals += 1
+            if failedRevivals == 1 || failedRevivals % 60 == 0 {
+                note("Microphone stopped (\(reason)) and couldn't be restarted: \(error.localizedDescription). Still trying.")
+            }
+            setTrouble(true)
+        }
+    }
+
+    private func setTrouble(_ new: Bool) {
+        guard new != inTrouble else { return }
+        inTrouble = new
+        onTrouble?(new)
     }
 
     private func setMode(_ new: Mode) {
@@ -236,6 +303,7 @@ final class CaptureEngine {
         let now = Date()
 
         lock.lock()
+        lastBufferAt = now
         if paused {
             lock.unlock()
             publish(level: level, hearing: false)
@@ -259,7 +327,8 @@ final class CaptureEngine {
             }
             write(converted, energy: energy)
             segment?.end = now
-            segment?.speechSeconds = logic.speech
+            // (The count restarts when a long conversation is split, hence max.)
+            segment?.speechSeconds = max(segment?.speechSeconds ?? 0, logic.speech)
         } else {
             preroll.append((converted, now))
             prerollSeconds += duration
