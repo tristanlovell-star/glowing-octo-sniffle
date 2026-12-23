@@ -99,7 +99,9 @@ targets:
     type: application
     platform: iOS
     sources:
-      - App
+      # The Spotter target's own Info.plist and entitlements live in App; this target has its own.
+      - path: App
+        excludes: ["Info.plist", "*.entitlements"]
       - Core
       - UI
       - Shared
