@@ -37,16 +37,31 @@ final class PhoneServer: ObservableObject {
     private var listener: NWListener?
     private var links: [Link] = []
 
+    /// One singer's connection: an iPhone on the network, or a guest's web page by way of the relay.
     private final class Link {
-        let connection: NWConnection
+        /// Nil for a guest.
+        let connection: NWConnection?
+        /// The relay's name for a guest's page.
+        let guestID: String?
         var framer = LineFramer()
         var sync = ClockSync()
         var playerID: String?
         var pings: [Int: Double] = [:]
         var nextPing = 0
         var timer: Timer?
-        init(_ connection: NWConnection) { self.connection = connection }
+        init(_ connection: NWConnection) {
+            self.connection = connection
+            guestID = nil
+        }
+
+        init(guest id: String) {
+            connection = nil
+            guestID = id
+        }
     }
+
+    /// Guests join from a web page, through a relay on the internet.
+    let relay = GuestRelay()
 
     static func parameters() -> NWParameters {
         let tcp = NWProtocolTCP.Options()
@@ -58,6 +73,16 @@ final class PhoneServer: ObservableObject {
 
     func start() {
         guard listener == nil else { return }
+        relay.onMessage = { [weak self] guestID, data in self?.guestSent(data, from: guestID) }
+        relay.onGone = { [weak self] guestID in
+            guard let self, let link = self.links.first(where: { $0.guestID == guestID }) else { return }
+            self.drop(link)
+        }
+        relay.onDisconnected = { [weak self] in
+            guard let self else { return }
+            for link in self.links where link.guestID != nil { self.drop(link) }
+        }
+        relay.start()
         do {
             let listener = try NWListener(using: Self.parameters())
             listener.service = NWListener.Service(type: PitchPartyService.type)
@@ -94,6 +119,26 @@ final class PhoneServer: ObservableObject {
         }
         connection.start(queue: .main)
         receive(link)
+        startPinging(link)
+    }
+
+    private func guestSent(_ data: Data, from guestID: String) {
+        var link = links.first { $0.guestID == guestID }
+        if link == nil {
+            let made = Link(guest: guestID)
+            links.append(made)
+            startPinging(made)
+            link = made
+        }
+        guard let link, let message = Wire.decode(PhoneMessage.self, from: data) else { return }
+        switch message {
+        case .hello, .pong, .pitch: handle(message, from: link)
+        // Guests only sing: charts and voices stay with the iPhone app.
+        case .chart, .removeChart, .voice, .library: break
+        }
+    }
+
+    private func startPinging(_ link: Link) {
         let timer = Timer(timeInterval: 2, repeats: true) { [weak self, weak link] _ in
             guard let self, let link else { return }
             self.ping(link)
@@ -103,7 +148,7 @@ final class PhoneServer: ObservableObject {
     }
 
     private func receive(_ link: Link) {
-        link.connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 16) { [weak self, weak link] data, _, isComplete, error in
+        link.connection?.receive(minimumIncompleteLength: 1, maximumLength: 1 << 16) { [weak self, weak link] data, _, isComplete, error in
             guard let self, let link else { return }
             if let data, !data.isEmpty {
                 for line in link.framer.append(data) {
@@ -111,7 +156,7 @@ final class PhoneServer: ObservableObject {
                 }
             }
             if isComplete || error != nil {
-                link.connection.cancel()
+                link.connection?.cancel()
                 self.drop(link)
             } else {
                 self.receive(link)
@@ -120,7 +165,11 @@ final class PhoneServer: ObservableObject {
     }
 
     private func send(_ message: TVMessage, on link: Link) {
-        link.connection.send(content: Wire.encode(message), completion: .contentProcessed { _ in })
+        if let guestID = link.guestID {
+            relay.send(Wire.encode(message).dropLast(), to: guestID)
+        } else {
+            link.connection?.send(content: Wire.encode(message), completion: .contentProcessed { _ in })
+        }
     }
 
     private func ping(_ link: Link) {
@@ -170,7 +219,7 @@ final class PhoneServer: ObservableObject {
         // A phone that reconnects takes its old place back.
         for other in links where other !== link && other.playerID == id {
             other.playerID = nil
-            other.connection.cancel()
+            other.connection?.cancel()
         }
         if let index = players.firstIndex(where: { $0.id == id }) {
             players[index].name = shown.isEmpty ? players[index].name : shown
@@ -226,7 +275,7 @@ final class PhoneServer: ObservableObject {
 
     /// Gives every connected phone a chart to keep.
     func share(chart text: String) {
-        for link in links where link.playerID != nil { send(.chart(text: text), on: link) }
+        for link in links where link.playerID != nil && link.guestID == nil { send(.chart(text: text), on: link) }
     }
 
     func send(_ status: GameStatus, to playerID: String) {

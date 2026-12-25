@@ -37,6 +37,7 @@ struct LobbyView: View {
                 } label: {
                     Label("Difficulty: \(model.difficulty.label)", systemImage: "dial.medium")
                 }
+                GuestCard(relay: server.relay)
                 Spacer(minLength: 0)
             }
             .frame(width: 620, alignment: .leading)
@@ -148,6 +149,31 @@ final class PopularSongs: ObservableObject {
         }
         var seen = Set<String>()
         names = songs.map { SongLibrary.nameKey(title: $0.title, artist: $0.artistName) }.filter { seen.insert($0).inserted }
+    }
+}
+
+/// How friends without the app join in: a code to scan that opens a microphone page in their browser.
+private struct GuestCard: View {
+    @ObservedObject var relay: GuestRelay
+
+    var body: some View {
+        HStack(spacing: 20) {
+            QRCode(text: relay.joinAddress)
+                .frame(width: 150, height: 150)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Guests: no app needed")
+                    .font(.headline)
+                Text("Scan this with a phone's camera to sing along from a web page.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text(relay.connected ? "Code \(relay.room)" : "Connecting to the guest service…")
+                    .font(.caption.bold())
+                    .foregroundStyle(relay.connected ? PlayerStyle.gold : .secondary)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 20))
     }
 }
 

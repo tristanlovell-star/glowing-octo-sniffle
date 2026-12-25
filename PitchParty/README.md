@@ -80,6 +80,25 @@ database: the Apple TV sends it the song's title, artist, album and length,
 and nothing else. Each song is looked up once and then kept on the Apple TV. If the words are out of time with the music, left/right on
 the remote moves them.
 
+### Guests (no app needed)
+
+Friends who don't have the app can still sing. The main screen on the Apple
+TV shows a QR code: a guest scans it with their phone's camera, types a
+name, allows the microphone, and their browser becomes a microphone. It
+works on iPhone and Android, and they take one of the four singer places
+like anyone else.
+
+- A web page can't talk to the Apple TV directly, so the page and the Apple
+  TV meet at a small relay on the internet (the same fly.io server as the
+  family install page, in `Server/relay.js`). Only names, the notes sung and
+  scores pass through it; the sound never leaves the phone. Nothing is
+  stored.
+- Guests need an internet connection, but not your Wi-Fi password.
+- Each Apple TV has its own six-character code, which is what the QR code
+  carries. Anyone with it can join while the app is open.
+- Guests can't load charts or play their voice through the TV; those stay
+  with the iPhone app.
+
 ### Hearing yourselves
 
 Each iPhone has a **My voice through the TV** slider (off to start with).

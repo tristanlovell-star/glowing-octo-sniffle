@@ -16,6 +16,7 @@ const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
+const relay = require("./relay");
 
 const PORT = Number(process.env.PORT || 8080);
 const FAMILY_CODE = (process.env.FAMILY_CODE || "").trim();
@@ -185,6 +186,9 @@ const server = http.createServer(async (req, res) => {
   try {
     if (req.method === "GET" && url.pathname === "/healthz") return send(res, 200, "text/plain", "ok");
 
+    // The guests' microphone page. Open to anyone with the link: it's no use without a room code from the TV.
+    if (req.method === "GET" && url.pathname === "/join") return send(res, 200, html, fs.readFileSync(path.join(__dirname, "guest.html"), "utf8"));
+
     if (!FAMILY_CODE) return send(res, 503, html, page("Pitch Party", "<h1>Pitch Party</h1><p>The family code hasn't been set up yet.</p>"));
 
     if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/install")) {
@@ -215,6 +219,14 @@ const server = http.createServer(async (req, res) => {
   } catch (error) {
     if (res.headersSent) return res.end();
     return send(res, 400, "text/plain", "Bad request");
+  }
+});
+
+server.on("upgrade", (req, socket) => {
+  try {
+    if (!relay.upgrade(req, socket)) socket.destroy();
+  } catch {
+    socket.destroy();
   }
 });
 
