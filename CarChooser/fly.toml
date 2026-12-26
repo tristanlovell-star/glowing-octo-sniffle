@@ -1,7 +1,7 @@
-# Fly.io settings. Change `app` to a name of your own: it must be unique
-# across Fly, and it becomes the address (https://<app>.fly.dev).
-app = 'car-chooser-change-me'
-primary_region = 'syd'
+# Fly.io settings. The app name must be unique across Fly,
+# and it becomes the address (https://<app>.fly.dev).
+app = 'car-chooser-tl'
+primary_region = 'sin'
 
 [env]
   NODE_ENV = 'production'

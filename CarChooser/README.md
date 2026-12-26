@@ -71,7 +71,7 @@ fly apps create my-car-chooser
 ```
 
 ```bash
-fly volumes create car_chooser_data --size 1 --region syd --app my-car-chooser
+fly volumes create car_chooser_data --size 1 --region sin --app my-car-chooser
 ```
 
 ```bash
