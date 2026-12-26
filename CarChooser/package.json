@@ -1,0 +1,19 @@
+{
+  "name": "car-chooser",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A guided used-car chooser for one family in Melbourne.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "APP_PASSCODE=letmein node --watch server/index.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "express": "^5.3.0"
+  }
+}

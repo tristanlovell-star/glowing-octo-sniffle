@@ -1,0 +1,32 @@
+# Fly.io settings. Change `app` to a name of your own: it must be unique
+# across Fly, and it becomes the address (https://<app>.fly.dev).
+app = 'car-chooser-change-me'
+primary_region = 'syd'
+
+[env]
+  NODE_ENV = 'production'
+  PORT = '8080'
+  DATA_DIR = '/data'
+
+# Her answers and saved cars live on this volume, so they survive deploys.
+[mounts]
+  source = 'car_chooser_data'
+  destination = '/data'
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = 'stop'
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    method = 'GET'
+    path = '/healthz'
+    interval = '30s'
+    timeout = '5s'
+    grace_period = '10s'
+
+[[vm]]
+  size = 'shared-cpu-1x'
+  memory = '256mb'
