@@ -40,8 +40,10 @@ final class LabShieldAction: ShieldActionDelegate {
         switch route {
         case "defer": return .defer
         case "none": return ShieldActionResponse.none
-        case "openApp":
+        case "openApp", "openAppIdeas":
             if #available(iOS 26.5, *) {
+                // The app isn't told why it was opened, so leave it a note to read as it comes forward.
+                if route == "openAppIdeas" { LabStore.suggestionsAskedAt = Date().timeIntervalSince1970 }
                 return .openParentalControlsApp
             }
             LabLog.add("shieldAction", "openApp needs iOS 26.5; closing instead")

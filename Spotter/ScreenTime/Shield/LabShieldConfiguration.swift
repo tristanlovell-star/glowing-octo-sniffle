@@ -12,6 +12,7 @@ final class LabShieldConfiguration: ShieldConfigurationDataSource {
 
     private func make(_ kind: String) -> ShieldConfiguration {
         LabLog.add("shield", "block screen drawn for \(kind)")
+        LabStore.shieldDraws += 1
         return ShieldConfiguration(
             backgroundBlurStyle: .systemMaterial,
             icon: UIImage(systemName: "figure.walk"),

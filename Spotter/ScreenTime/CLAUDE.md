@@ -8,7 +8,9 @@ questions about Apple's Screen Time tools on the family's real devices. Order of
 1. Requirements saved (`../Docs/screen-time-requirements.md`). Done.
 2. Apple developer setup (`APPLE-SETUP.md`). Done; the distribution entitlement is awaiting Apple.
 3. Lab built and test scripts written (`TESTS.md`). Done.
-4. The family runs the tests and sends the exported logs. **Waiting here.**
+4. The family runs the tests and sends the exported logs. **Partly done: waiting for more.**
+   First session 28 Dec 2026 (tests 4 and 5, one adult phone). Interim results and the remaining
+   tests, in priority order, are in `../Docs/screen-time-spike-findings.md`.
 5. Write `../Docs/screen-time-spike-findings.md`: an answer per question with evidence, feasibility
    per requirement (A1, C1, I4 …), a proposed natural-break design, and a revised build order.
 6. Do not start the feature build until the findings have been read and the changes agreed.
@@ -79,5 +81,8 @@ file and push when the family is ready to run test 9, and say so first.
   count background delivery is at most hourly on iOS.
 - Not documented on the pages read: monitor memory limit, limits on events or activities, minimum
   schedule length, whether direct usage reading works under child authorisation.
+- Observed 28 Dec 2026 (iOS 27.3): with the app-and-website-usage entitlement in the build, the
+  permission prompt is a single all-or-nothing "App & Website Usage" request and says only one app
+  can hold it at a time. Plan to ship without that entitlement unless test 3 changes the picture.
 - Apple's Family Controls (Distribution) request turned out to be one team-level form, not one per
   bundle ID. Whether approval then covers all five IDs is to be confirmed when Apple replies.

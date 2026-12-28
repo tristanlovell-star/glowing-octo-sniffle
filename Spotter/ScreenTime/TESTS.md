@@ -9,6 +9,9 @@ on the phone; describe it in words if it matters.
 
 ## Before you start
 
+**Results so far** are in `../Docs/screen-time-spike-findings.md`, which ends with the tests still
+needed, in priority order. After pulling new changes, run the app again from Xcode to update the phone.
+
 ### Install the lab build (Mac mini, about 15 minutes the first time)
 
 ```bash
@@ -121,6 +124,12 @@ app switcher, open a Fun app, tap **Show me ideas**, and write down exactly what
 | d | Open Spotter (iOS 26.5) | off |
 | e | Close the app | on |
 | f | Nothing | on |
+| g | Open Spotter on ideas (iOS 26.5) | off |
+
+Run g was added after the first session: runs a to f are done (see
+`../Docs/screen-time-spike-findings.md`). For g, the hoped-for result is one tap landing straight on
+the "Suggestions would go here" placeholder, from Spotter swiped away. Also note what the block
+screen's subtitle says in run g, and the "Block screen drawn" count in section 4 before and after.
 
 For e and f: does a notification appear, how quickly, and does tapping it open Spotter on the
 "Suggestions would go here" placeholder? Also tap **Not now** once and note what it does.

@@ -14,6 +14,15 @@ enum LabBoot {
         let center = NotificationCenter.default
         watchers.append(center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
             LabLog.add("app", "Spotter came to the front")
+            // Opened by the block screen's main button within the last 30 seconds?
+            let asked = LabStore.suggestionsAskedAt
+            if asked > 0 {
+                LabStore.suggestionsAskedAt = 0
+                if Date().timeIntervalSince1970 - asked < 30 {
+                    LabLog.add("app", "opened from the block screen's button")
+                    LabRouter.shared.showSuggestions = true
+                }
+            }
         })
         watchers.append(center.addObserver(forName: UIApplication.willTerminateNotification, object: nil, queue: .main) { _ in
             LabLog.add("app", "Spotter is closing")

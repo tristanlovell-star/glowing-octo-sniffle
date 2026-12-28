@@ -48,6 +48,19 @@ enum LabStore {
         set { LabGroup.defaults.set(newValue, forKey: "shield.notifies") }
     }
 
+    /// When the block screen last asked for the suggestions screen (0 when it hasn't).
+    static var suggestionsAskedAt: Double {
+        get { LabGroup.defaults.double(forKey: "shield.suggestionsAskedAt") }
+        set { LabGroup.defaults.set(newValue, forKey: "shield.suggestionsAskedAt") }
+    }
+
+    /// How many times the block screen has been drawn, kept as a count because the block screen's
+    /// log lines didn't arrive in the first test run.
+    static var shieldDraws: Int {
+        get { LabGroup.defaults.integer(forKey: "shield.draws") }
+        set { LabGroup.defaults.set(newValue, forKey: "shield.draws") }
+    }
+
     /// A stand-in for "a setting a parent changed from their own phone" (question 9).
     static var remoteValue: Int {
         get { LabGroup.defaults.integer(forKey: "remote.value") }

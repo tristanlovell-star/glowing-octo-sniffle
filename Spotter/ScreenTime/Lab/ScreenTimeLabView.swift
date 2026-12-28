@@ -24,6 +24,8 @@ struct ScreenTimeLabView: View {
     @State private var route = LabStore.shieldRoute
     @State private var notifies = LabStore.shieldNotifies
     @State private var shieldOn = LabShields.isOn
+    @State private var shieldDraws = LabStore.shieldDraws
+    @State private var asking = false
     @State private var running = LabMonitoring.running
     @State private var log = ""
     @State private var usage: LabUsageProbe.Result?
@@ -78,7 +80,9 @@ struct ScreenTimeLabView: View {
                 Text("A child in the family").tag(true)
             }
             Button("Ask for Screen Time access") {
+                asking = true
                 Task {
+                    defer { asking = false }
                     do {
                         try await AuthorizationCenter.shared.requestAuthorization(for: asChild ? .child : .individual)
                         LabLog.add("app", "access asked as \(asChild ? "child" : "individual"): now \(center.authorizationStatus)")
@@ -89,6 +93,7 @@ struct ScreenTimeLabView: View {
                     refresh()
                 }
             }
+            .disabled(asking)
             Button("Give access back", role: .destructive) {
                 AuthorizationCenter.shared.revokeAuthorization { result in
                     LabLog.add("app", "access given back: \(result)")
@@ -150,6 +155,7 @@ struct ScreenTimeLabView: View {
     private var shields: some View {
         Section {
             LabeledContent("Lab shield", value: shieldOn ? "ON" : "off")
+            LabeledContent("Block screen drawn", value: "\(shieldDraws) times")
             Button("Shield the Fun group now") {
                 LabShields.apply()
                 LabLog.add("app", "shield applied from the lab screen")
@@ -165,6 +171,7 @@ struct ScreenTimeLabView: View {
                 Text("Defer (redraw)").tag("defer")
                 Text("Nothing").tag("none")
                 Text("Open Spotter (iOS 26.5)").tag("openApp")
+                Text("Open Spotter on ideas (iOS 26.5)").tag("openAppIdeas")
             }
             .onChange(of: route) { _, value in LabStore.shieldRoute = value }
             Toggle("Also post a notification", isOn: $notifies)
@@ -177,6 +184,7 @@ struct ScreenTimeLabView: View {
             Stepper("Learning time to earn: \(learnMinutes) min", value: $learnMinutes, in: 1...30)
             Button("Shield Fun, lift after \(learnMinutes) min of learning") {
                 LabShields.apply()
+                LabLog.add("app", "shield applied for the learning test")
                 note = LabMonitoring.start(LabNames.learn, group: .learn, minutes: [learnMinutes], label: "learn", includePast: false)
                 refresh()
             }
@@ -309,6 +317,7 @@ struct ScreenTimeLabView: View {
 
     private func refresh() {
         shieldOn = LabShields.isOn
+        shieldDraws = LabStore.shieldDraws
         running = LabMonitoring.running
         remoteValue = LabStore.remoteValue
         log = LabLog.read().split(separator: "\n").suffix(60).reversed().joined(separator: "\n")
