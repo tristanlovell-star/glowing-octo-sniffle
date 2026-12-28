@@ -39,9 +39,12 @@ Three things follow:
 3. **The notification route works as a fallback** for a device on an iOS older than 26.5, at the cost
    of a second tap and a few seconds.
 
+**The block screen can read shared storage.** Its subtitle changed to match the route picked in the
+lab in every run (tester's report, 28 December). So it can show live information such as progress.
+
 Open points: the block screen's own log lines never arrived, although the screen was drawn every
-time. Whether that extension can write to shared storage at all is unknown; the lab now also keeps a
-count to find out. Runs a to c were done with Spotter still in the background, not swiped away; that
+time. So it can read shared storage but its writes to the shared log file did not land. Whether it
+can write anything at all is unknown; the lab now also keeps a count to find out. Runs a to c were done with Spotter still in the background, not swiped away; that
 shouldn't matter for those three responses but it wasn't checked.
 
 ### Question 5 · Can learning time lift the block with Spotter closed? Yes, in one run
@@ -72,9 +75,10 @@ The reading itself wasn't run. What setup showed:
 - The screen also said **"Only one app or service can access this data at a time."**
 - Three of five requests failed with `authorizationConflict` ("Family Controls authorization is
   available for only one application at a time") before succeeding. Two of those were half a second
-  apart, so a double tap explains them; the first one isn't explained. If another app on the phone
-  holds Screen Time access (SchoolTime Mimic, for instance), that would matter a great deal on the
-  children's phones. **Not yet known.**
+  apart, so a double tap explains them; the first one isn't explained. No other Screen Time app
+  (SchoolTime Mimic included) has been run on this phone or the children's devices, so a competing
+  app isn't the cause here. It still means Spotter and SchoolTime Mimic may not be able to hold
+  access on the same device at once; that is untested.
 
 What this means: including this capability changes what every user is asked to approve, into
 something more alarming, in exchange for data Apple only lets customers outside development read in
@@ -95,11 +99,11 @@ Only requirements touched by evidence so far are listed. Everything else is unte
 | **I3** Mental evidence lifts the block automatically | **Looks feasible.** The monitor lifted the block by itself after 10 minutes of learning with Spotter closed. Needs repeating on a child's phone and after a restart. |
 | **A2 / B4** Create and learn is measured separately | Consistent with I3: a threshold on one group fired while another group was blocked. |
 | **E4** Step 4 blocks Watch, Play and Scroll; Create and learn stays open | The block and the open learning apps coexisted as required in the one run. |
-| **D1, C5** Getting from the block screen to suggestions | **Feasible.** One tap on iOS 26.5+ if run g confirms the note-passing route; two taps via a notification otherwise. |
+| **D1, C5** Getting from the block screen to suggestions | **Feasible.** One tap on iOS 26.5+ if run g confirms the note-passing route; two taps via a notification otherwise. Every family device is on 27.2 or later, so the one-tap route is available on all of them. |
 | **E6** "Ask for more" from the block screen | The block screen has two buttons only. With one used for ideas and one for "Not now", "Ask for more" has to live on the suggestions screen inside Spotter, or replace "Not now". A design decision, not a platform limit. |
-| **I4** Progress shown on the block screen | Unknown. Depends on whether the block screen's extension can read shared storage; the lab's subtitle already tries, and the next run will show it. |
+| **I4** Progress shown on the block screen | **Looks feasible.** The block screen read a value from shared storage and showed it. How fresh that value can be depends on Health timing (test 7). |
 | **C6** Real break detection | **Unlikely via the 26.4 capability** (EU-only for customers, and a heavier permission prompt). Stepped thresholds are still untested. |
-| **H1** Setup includes Screen Time approval | The "one app at a time" conflict needs resolving before this can be designed, especially if SchoolTime Mimic stays on the children's phones. |
+| **H1** Setup includes Screen Time approval | No competing app is installed today. Whether Spotter can share a device with SchoolTime Mimic is untested and matters only if both are wanted. |
 
 ## Still needed before the full findings
 
@@ -115,8 +119,20 @@ In order of how much each one decides:
 6. **Test 9** (remote changes). Decides G2 and I7. Needs the held-back server update.
 7. Tests 3, 6 and 8 are short and can fit around the others.
 
-Also needed: the iOS version on each child's iPhone and iPad (the one-tap route needs 26.5), and
-whether each child's Apple Account is a child in the Family Sharing group.
+Also needed: whether each child's Apple Account is a child in the Family Sharing group.
+
+## Family devices (reported 28 December 2026)
+
+| Who | Device | Version |
+|---|---|---|
+| Parent 1 | iPhone 17 Pro Max | iOS 27.3 |
+| Older child | iPhone 16e | iOS 27.2.1 |
+| Older child | iPad mini (6th generation) | iPadOS 27.2 |
+| Younger child | iPhone 14 Pro Max | iOS 27.2.1 |
+| Younger child | iPad (10th generation) | iPadOS 27.2.1 |
+
+All are past iOS 26.5, so the notification fallback is not needed for this family. No other Screen
+Time app has been run on any of them.
 
 ## Not in this document yet
 

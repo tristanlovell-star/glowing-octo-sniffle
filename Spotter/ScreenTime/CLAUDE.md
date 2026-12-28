@@ -84,5 +84,8 @@ file and push when the family is ready to run test 9, and say so first.
 - Observed 28 Dec 2026 (iOS 27.3): with the app-and-website-usage entitlement in the build, the
   permission prompt is a single all-or-nothing "App & Website Usage" request and says only one app
   can hold it at a time. Plan to ship without that entitlement unless test 3 changes the picture.
+- Family devices are all on iOS/iPadOS 27.2 or later (table in the findings), so 26.5-only APIs
+  can be relied on without a fallback. The block screen extension can read shared storage (seen),
+  but its log-file writes didn't arrive.
 - Apple's Family Controls (Distribution) request turned out to be one team-level form, not one per
   bundle ID. Whether approval then covers all five IDs is to be confirmed when Apple replies.
