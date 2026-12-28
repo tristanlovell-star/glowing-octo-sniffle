@@ -119,7 +119,8 @@ In order of how much each one decides:
 6. **Test 9** (remote changes). Decides G2 and I7. Needs the held-back server update.
 7. Tests 3, 6 and 8 are short and can fit around the others.
 
-Also needed: whether each child's Apple Account is a child in the Family Sharing group.
+Both children's Apple Accounts are children in the Family Sharing group (confirmed 28 December 2026),
+so child authorisation can be tested on their devices.
 
 ## Family devices (reported 28 December 2026)
 
