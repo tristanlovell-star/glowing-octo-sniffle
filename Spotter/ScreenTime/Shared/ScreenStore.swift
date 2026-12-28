@@ -87,7 +87,6 @@ enum ScreenStore {
             shield.shield.applicationCategories = nil
             shield.shield.webDomains = nil
             shield.shield.webDomainCategories = nil
-            shield.application.denyAppRemoval = settings.rulesOn ? true : nil
             return
         }
         var apps = Set<ApplicationToken>()
@@ -105,7 +104,6 @@ enum ScreenStore {
         shield.shield.applicationCategories = categories.isEmpty ? nil : .specific(categories, except: learn)
         shield.shield.webDomains = domains.isEmpty ? nil : domains
         shield.shield.webDomainCategories = categories.isEmpty ? nil : .specific(categories)
-        shield.application.denyAppRemoval = true
     }
 
     // MARK: Notes passed from the block screen and notifications to the app

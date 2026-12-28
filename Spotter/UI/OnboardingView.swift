@@ -14,9 +14,12 @@ struct OnboardingView: View {
     @State private var buildNote: String?
     @State private var healthConnected = false
     @State private var kidSetup = false
+    @State private var padSetup = false
 
     var body: some View {
-        if kidSetup {
+        if padSetup {
+            ScreenCompanionJoin { padSetup = false }
+        } else if kidSetup {
             KidSetupView { kidSetup = false }
         } else {
             adultSetup
@@ -211,6 +214,11 @@ struct OnboardingView: View {
                 Button("Set up for a kid") { kidSetup = true }
                     .font(.subheadline.weight(.medium))
                     .padding(.top, 2)
+                if ServerConfig.url != nil {
+                    Button("This is a kid's iPad") { padSetup = true }
+                        .font(.subheadline.weight(.medium))
+                        .padding(.top, 2)
+                }
             case .coach:
                 Button(apiKey.trimmingCharacters(in: .whitespaces).isEmpty ? "Skip for now" : "Save key and continue") {
                     let trimmed = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)

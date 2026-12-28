@@ -307,6 +307,8 @@ struct AppData: Codable {
     var chestDays: [String] = []
     /// Set once this phone has joined the family server.
     var familyLink: FamilyLink?
+    /// True on a kid's iPad: it runs the screen time coach, while the game itself lives on their iPhone.
+    var screenCompanion = false
 
     init() {}
 
@@ -339,5 +341,6 @@ struct AppData: Codable {
         stickers = try c.decodeIfPresent([String].self, forKey: .stickers) ?? []
         chestDays = try c.decodeIfPresent([String].self, forKey: .chestDays) ?? []
         familyLink = try c.decodeIfPresent(FamilyLink.self, forKey: .familyLink)
+        screenCompanion = try c.decodeIfPresent(Bool.self, forKey: .screenCompanion) ?? false
     }
 }

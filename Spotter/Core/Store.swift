@@ -201,6 +201,8 @@ final class AppStore: ObservableObject {
     }
 
     func resetEverything() {
+        // Never leave apps blocked by a coach that no longer has a screen to manage it.
+        ScreenCoach.shared.stopEverything()
         Keychain.apiKey = nil
         data = AppData()
     }

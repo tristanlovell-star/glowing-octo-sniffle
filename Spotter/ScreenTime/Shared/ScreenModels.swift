@@ -103,7 +103,6 @@ struct ScreenSettings: Codable, Hashable {
     var liftExercise = 15
     var liftSteps = 1500
     var liftWorkout = 15
-    var exerciseGoal = 60
     var photoChecksPerDay = 3
     /// The family's own activity list; empty means the built-in one.
     var activities: [ScreenActivity] = []

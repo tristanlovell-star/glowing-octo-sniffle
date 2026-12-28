@@ -245,6 +245,60 @@ struct FamilyClient {
         return joined.member
     }
 
+    /// Joins as someone already in the family, using a code shown on their first device.
+    func joinDevice(code: String) async throws -> FamilyMember {
+        let data = try await request("POST", "api/join/device", body: ["code": code], token: nil)
+        let joined = try JSONDecoder().decode(Joined.self, from: data)
+        Keychain.familyToken = joined.token
+        return joined.member
+    }
+
+    // MARK: Screen time coach
+
+    func linkCode() async throws -> String {
+        let data = try await request("POST", "api/link", body: [:])
+        return ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["code"] as? String ?? ""
+    }
+
+    func screenReport(_ body: [String: Any]) async throws -> ScreenReply {
+        ScreenReply(try await request("PUT", "api/screen", body: body))
+    }
+
+    func screenLiftOtherDevices() async throws {
+        _ = try await request("POST", "api/screen/lift", body: [:])
+    }
+
+    func screenAsk(_ body: [String: Any]) async throws -> ScreenRequestInfo {
+        let data = try await request("POST", "api/screen/requests", body: body)
+        guard let info: ScreenRequestInfo = ScreenReply.part(data, "request") else { throw FamilyError.server("The family server gave an odd answer.") }
+        return info
+    }
+
+    func screenOverview() async throws -> [ScreenKidOverview] {
+        ScreenKidOverview.list(try await request("GET", "api/screen"))
+    }
+
+    func screenHoliday(_ on: Bool) async throws -> [ScreenKidOverview] {
+        ScreenKidOverview.list(try await request("PUT", "api/screen/holiday", body: ["on": on]))
+    }
+
+    func screenSave(_ settings: ScreenSettings, kid: String) async throws {
+        let body = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(settings))) as? [String: Any] ?? [:]
+        _ = try await request("PUT", "api/screen/kids/\(kid)/settings", body: body)
+    }
+
+    func screenCommand(_ type: String, minutes: Int = 0, kid: String) async throws {
+        _ = try await request("POST", "api/screen/kids/\(kid)/command", body: ["type": type, "minutes": minutes])
+    }
+
+    func screenAnswer(_ request: String, approve: Bool, minutes: Int = 0) async throws {
+        _ = try await self.request("POST", "api/screen/requests/\(request)", body: ["approve": approve, "minutes": minutes])
+    }
+
+    func screenPhoto(_ request: String) async throws -> Data {
+        try await self.request("GET", "api/screen/requests/\(request)/photo")
+    }
+
     func leave() async {
         _ = try? await request("DELETE", "api/me")
         Keychain.familyToken = nil
@@ -270,7 +324,11 @@ struct FamilyClient {
         var body: [String: Any] = [:]
         if let name { body["name"] = name }
         if let avatar { body["avatar"] = avatar }
-        if let pushToken { body["pushToken"] = pushToken }
+        if let pushToken {
+            body["pushToken"] = pushToken
+            // Named per device, so a kid's iPhone and iPad can both be reached.
+            body["device"] = UserDefaults.standard.string(forKey: "screen.device") ?? ""
+        }
         _ = try await request("PUT", "api/me", body: body)
     }
 
@@ -449,7 +507,8 @@ extension AppStore {
 
     /// Sends today's progress and fetches everyone else's. Quietly does nothing if this phone hasn't joined.
     func syncFamily() async {
-        guard data.familyLink != nil, Keychain.canUseFamilyServer, demoScreen == nil else { return }
+        // A kid's iPad only runs the screen time coach; their iPhone speaks for them on the board.
+        guard data.familyLink != nil, Keychain.canUseFamilyServer, demoScreen == nil, !data.screenCompanion else { return }
         if data.mode == .adult, data.healthEnabled {
             let activity = await HealthKitManager.shared.kidActivity()
             todaySteps = max(todaySteps, activity.steps)

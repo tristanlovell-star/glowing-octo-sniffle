@@ -223,3 +223,101 @@ final class ScreenEngineTests: XCTestCase {
         XCTAssertEqual(ScreenSettings.tolerant(from: Data("junk".utf8), defaults: ScreenSettings()), ScreenSettings())
     }
 }
+
+/// The suggestion rules and the pieces around the engine.
+final class ScreenCoachTests: XCTestCase {
+    func testWindDownOffersOnlyCalmIdeasPlusALearningBlock() {
+        var context = ScreenIdeas.Context()
+        context.windDown = true
+        context.daylight = false
+        let chosen = ScreenIdeas.choose(from: [], context: context)
+        XCTAssertEqual(chosen.ideas.count, 3)
+        XCTAssertFalse(chosen.ideas.contains { $0.activity.kind == .move || $0.activity.outdoor })
+        XCTAssertTrue(chosen.ideas.contains { $0.onScreen }, "a learning block is still offered after wind-down")
+        XCTAssertEqual(ScreenIdeas.lean(context).0, .calm)
+    }
+
+    func testBehindOnMovingLeadsWithMovingAndSaysWhy() {
+        var context = ScreenIdeas.Context()
+        context.steps = 5600
+        context.stepsGoal = 8000
+        context.exercise = 10
+        context.exerciseGoal = 60
+        context.learn = 30
+        context.dayFraction = 0.9
+        let (lean, why) = ScreenIdeas.lean(context)
+        XCTAssertEqual(lean, .move)
+        XCTAssertTrue(why.contains("2,400 steps"), why)
+        let chosen = ScreenIdeas.choose(from: [], context: context)
+        XCTAssertEqual(chosen.ideas.first?.activity.kind, .move)
+    }
+
+    func testABigDayOfSportLeadsWithLearning() {
+        var context = ScreenIdeas.Context()
+        context.exercise = 95
+        context.exerciseGoal = 60
+        context.learn = 10
+        let chosen = ScreenIdeas.choose(from: [], context: context)
+        XCTAssertEqual(ScreenIdeas.lean(context).0, .mind)
+        XCTAssertEqual(chosen.ideas.first?.id, ScreenIdeas.learnBlockID)
+        XCTAssertTrue(chosen.why.contains("sport"), chosen.why)
+    }
+
+    func testIdeasJustShownAreNotShownAgainStraightAway() {
+        var context = ScreenIdeas.Context()
+        context.hasLearnApps = false
+        let first = ScreenIdeas.choose(from: [], context: context).ideas.map(\.id)
+        context.lastShown = first
+        let second = ScreenIdeas.choose(from: [], context: context).ideas.map(\.id)
+        XCTAssertEqual(first.count, 3)
+        XCTAssertTrue(Set(first).isDisjoint(with: second), "\(first) then \(second)")
+    }
+
+    func testNoOutdoorIdeasAfterDarkAndNoneTooOldForTheKid() {
+        var context = ScreenIdeas.Context()
+        context.daylight = false
+        context.age = 6
+        for turn in 0..<8 {
+            let ideas = ScreenIdeas.choose(from: [], context: context, turn: turn).ideas
+            XCTAssertFalse(ideas.contains { $0.activity.outdoor || $0.activity.minAge > 6 })
+        }
+    }
+
+    @MainActor
+    func testStoppingEarlyEarnsMoreAndBeingBlockedEarnsNothing() {
+        var state = ScreenState()
+        XCTAssertEqual(ScreenSync.pointsForPick(state), 1, "unprompted")
+        state.phase = .headsUp
+        XCTAssertEqual(ScreenSync.pointsForPick(state), 3)
+        state.phase = .prompted
+        XCTAssertEqual(ScreenSync.pointsForPick(state), 2)
+        state.phase = .reminded
+        XCTAssertEqual(ScreenSync.pointsForPick(state), 1)
+        state.phase = .idle
+        state.blocks["ladder"] = 1
+        XCTAssertEqual(ScreenSync.pointsForPick(state), 0)
+        state.blocks = [:]
+        state.breaks = [ScreenBreak(at: Date().timeIntervalSince1970 - 600, tapped: true, reminded: false)]
+        XCTAssertEqual(ScreenSync.pointsForPick(state), 3, "a break taken after tapping I'm at a break")
+    }
+
+    func testServerAnswersAreReadEvenWithPiecesMissing() {
+        let reply = ScreenReply(Data(#"{"settings":{"version":3,"rulesOn":true,"budget":{"school":30,"weekend":90,"holiday":90}},"elsewhere":20,"commands":[{"id":"a","at":1,"type":"extra","minutes":15}],"requests":[{"id":"r","at":1798442607233,"type":"more","minutes":20,"note":"x","status":"waiting","check":null}],"game":null}"#.utf8))
+        XCTAssertEqual(reply.settings?.version, 3)
+        XCTAssertEqual(reply.settings?.budget.school, 30)
+        XCTAssertEqual(reply.settings?.liftMinutes, 30, "missing settings keep their defaults")
+        XCTAssertEqual(reply.elsewhere, 20)
+        XCTAssertEqual(reply.commands.first?.type, "extra")
+        XCTAssertEqual(reply.requests.first?.what, "20 more minutes (x)")
+        XCTAssertNil(reply.game)
+
+        let kids = ScreenKidOverview.list(Data(#"{"kids":[{"id":"k","settings":null,"today":null,"devices":[],"days":[{"day":"2026-12-20","minutes":{"watch":100},"prompts":1,"breaks":0,"movies":0,"shields":0,"lifts":0,"requests":0,"picks":{}},{"day":"2026-12-27","minutes":{"watch":40,"play":20,"learn":30},"prompts":2,"breaks":2,"movies":0,"shields":0,"lifts":0,"requests":0,"picks":{"Read a book":2}}],"requests":[]}]}"#.utf8))
+        XCTAssertEqual(kids.count, 1)
+        XCTAssertNil(kids[0].settings)
+        let week = kids[0].week(endingAt: "2026-12-28")
+        XCTAssertEqual(week.thisWeek, 60)
+        XCTAssertEqual(week.lastWeek, 100)
+        XCTAssertEqual(week.breaks, 2)
+        XCTAssertEqual(week.topPicks, ["Read a book"])
+    }
+}

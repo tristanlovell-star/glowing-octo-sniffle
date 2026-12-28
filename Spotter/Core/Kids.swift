@@ -293,6 +293,16 @@ enum KidGame {
         let sleepNights = data.kidDays.filter { ($0.sleepHours ?? 0) >= data.kid.sleepHoursGoal || $0.bedOnTime }.count
         let bestWeek = Set(data.kidDays.map { weekStart($0.day) }).map { weekPoints(starting: $0, data: data) }.max() ?? 0
         let groupsSeen = Set(data.plates.flatMap(\.groups)).subtracting([.sometimes]).count
+        // Screen smart: points for doing something else after stepping away from a screen.
+        let smart = data.kidBonuses.filter { $0.id.hasPrefix("screen-") }
+        let smartDays = Set(smart.map { calendar.startOfDay(for: $0.day) }).sorted()
+        var smartRun = 0
+        var run = 0
+        for (index, day) in smartDays.enumerated() {
+            let follows = index > 0 && calendar.date(byAdding: .day, value: 1, to: smartDays[index - 1]) == day
+            run = follows ? run + 1 : 1
+            smartRun = max(smartRun, run)
+        }
         return [
             Badge(id: "first", emoji: "📸", title: "First snap", detail: "Check your first plate", earned: !data.plates.isEmpty),
             Badge(id: "plates25", emoji: "🍽️", title: "Plate pro", detail: "Check 25 plates", earned: data.plates.count >= 25),
@@ -304,6 +314,9 @@ enum KidGame {
             Badge(id: "streak7", emoji: "🔥", title: "On fire", detail: "A 7-day streak", earned: streak(data: data, now: now) >= 7),
             Badge(id: "perfect", emoji: "⭐️", title: "Perfect day", detail: "Every quest in one day", earned: dayPoints.contains { $0 >= maxPerDay }),
             Badge(id: "week100", emoji: "🏆", title: "Century", detail: "100 points in a week", earned: bestWeek >= 100),
+            Badge(id: "screen1", emoji: "⏸️", title: "Break taker", detail: "Earn your first Screen smart points", earned: !smart.isEmpty),
+            Badge(id: "screen5", emoji: "🧘", title: "Screen smart streak", detail: "Screen smart points 5 days in a row", earned: smartRun >= 5),
+            Badge(id: "screen50", emoji: "🦉", title: "Wise owl", detail: "50 Screen smart points", earned: smart.map(\.points).reduce(0, +) >= 50),
         ]
     }
 }

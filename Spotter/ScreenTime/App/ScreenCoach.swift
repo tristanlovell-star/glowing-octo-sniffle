@@ -115,6 +115,7 @@ final class ScreenCoach: ObservableObject {
     }
 
     func stopEverything() {
+        guard isSetUp else { return }
         center.stopMonitoring()
         var off = settings
         off.rulesOn = false
@@ -130,6 +131,14 @@ final class ScreenCoach: ObservableObject {
         settings = ScreenStore.settings
         if isSetUp { ScreenStore.handle(.tick, source: "app") }
         state = ScreenStore.state
+    }
+
+    /// Counts a request to a parent for the day's totals.
+    func noteRequest() {
+        var current = ScreenStore.state
+        current.counts.requests += 1
+        ScreenStore.state = current
+        state = current
     }
 
     func send(_ event: ScreenEngine.Event) {

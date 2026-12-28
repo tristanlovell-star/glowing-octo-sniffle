@@ -10,7 +10,9 @@ struct SpotterApp: App {
         WindowGroup {
             Group {
                 if store.data.onboarded {
-                    if store.data.mode == .kid {
+                    if store.data.mode == .kid, store.data.screenCompanion {
+                        ScreenCompanionRoot()
+                    } else if store.data.mode == .kid {
                         KidRootView()
                     } else {
                         RootView()
@@ -23,12 +25,19 @@ struct SpotterApp: App {
             .tint(.orange)
             .task {
                 // A workout in progress survives the app being closed: pick its Health session back up.
+                ScreenSync.store = store
                 if store.demoScreen == nil { WatchBridge.shared.activate(store: store) }
                 if store.data.activeSession != nil, store.demoScreen == nil { await LiveWorkout.shared.recover() }
                 await store.refreshHealth()
                 await store.refreshKidDay()
                 await store.syncFamily()
                 await store.enablePush()
+                await store.syncScreen()
+                // A parent tapped a notification about a kid's request before the app was up.
+                if ScreenParentModel.shared.wantsFamily, store.data.mode == .adult {
+                    ScreenParentModel.shared.wantsFamily = false
+                    store.showFamily = true
+                }
             }
         }
         .onChange(of: scenePhase) { _, phase in

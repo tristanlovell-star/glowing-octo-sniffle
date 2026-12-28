@@ -68,6 +68,7 @@ targets:
       path: App/Spotter.entitlements
       properties:
         com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.background-delivery: true
         aps-environment: development
         com.apple.developer.family-controls: true
         com.apple.security.application-groups:

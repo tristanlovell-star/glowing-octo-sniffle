@@ -128,6 +128,11 @@ struct FamilyView: View {
                 .foregroundStyle(.secondary)
         }
 
+        // Grown-ups only: kids never see each other's screen time.
+        if store.data.mode == .adult, family.members.contains(where: \.isKid) {
+            ScreenParentCard(kids: family.members.filter(\.isKid))
+        }
+
         if let sent {
             Label(sent, systemImage: "checkmark.circle.fill").font(.footnote).foregroundStyle(.green)
         }

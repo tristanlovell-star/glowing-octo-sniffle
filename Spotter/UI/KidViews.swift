@@ -32,6 +32,7 @@ struct KidRootView: View {
                 .transition(.opacity)
             }
         }
+        .screenCoachSheets()
         .task { await store.refreshKidDay() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
@@ -64,6 +65,7 @@ struct KidTodayView: View {
             ScrollView {
                 VStack(spacing: 16) {
                     header(points: today, streak: streak)
+                    ScreenCard()
                     if !challenges.isEmpty {
                         VStack(spacing: 10) {
                             ForEach(challenges) { challenge in
@@ -707,7 +709,7 @@ struct ParentArea: View {
         NavigationStack {
             Group {
                 if unlocked || store.data.kid.parentPIN.isEmpty {
-                    settings
+                    if store.data.screenCompanion { ScreenCompanionSettings() } else { settings }
                 } else {
                     gate
                 }
@@ -744,6 +746,12 @@ struct ParentArea: View {
         let thisWeek = KidGame.weekStart(Date())
         let lastWeek = Calendar.current.date(byAdding: .day, value: -7, to: thisWeek) ?? thisWeek
         return Form {
+            Section {
+                NavigationLink("Screen time coach") { ScreenSetupView() }
+            } footer: {
+                Text("Break prompts, bedtime and a daily limit for games, videos and scrolling on this device.")
+            }
+
             Section {
                 payRow("This week so far", week: thisWeek, payable: false)
                 payRow("Last week", week: lastWeek, payable: true)
