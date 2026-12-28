@@ -25,7 +25,7 @@ jobs:
     # macos-latest has Xcode 26.x, which App Store Connect requires.
     # Intel Macs: GitHub's Apple silicon machines have been too scarce to get a build through.
     # Go back to macos-latest if this one stops offering Xcode 26.
-    runs-on: macos-15-intel
+    runs-on: macos-latest
     timeout-minutes: 45
     env:
       BUNDLE_ID: ${{ vars.SPOTTER_BUNDLE_ID }}
