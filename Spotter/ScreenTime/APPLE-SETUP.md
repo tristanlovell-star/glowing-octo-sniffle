@@ -1,4 +1,4 @@
-# Apple developer account setup for the screen time spike
+# Apple developer account setup for the screen time coach
 
 Only the Apple Developer **Account Holder** can do these. Nothing here affects the Spotter builds
 already on TestFlight or the family install page.
@@ -88,10 +88,19 @@ spike only tests it to see what the data looks like.
 If **Family Controls App and Website Usage** appears in the capability list for
 `com.tristanlovell.spotter`, tick it. If it isn't listed, leave it and say so.
 
-## 6. On the Mac (when the lab is ready, not yet)
+## 6. Before a build can go to the family
 
-Xcode → Settings → Accounts: signed in with the developer account. The lab is installed from Xcode
-with automatic signing, which creates the development profiles for all five IDs.
+Apple approved Family Controls (Distribution) for the team on 23 December 2026. Two things remain,
+both in the developer portal or GitHub, not in code:
+
+1. **Switch on Family Controls (Distribution) for each of the five identifiers** (the app and the
+   four extensions): Certificates, Identifiers & Profiles → Identifiers → open each one → tick
+   Family Controls → choose Distribution if asked → Save. Without it the TestFlight and install
+   builds fail at the export step with a provisioning error.
+2. **Add the iPads to the install device list** (the `SPOTTER_DEVICES` GitHub secret, one device
+   per line, same format as the phones). The install build registers them with Apple.
+
+The usage-data capability from step 5 is not used by version 1 and can be left as it is.
 
 ## What to send back
 

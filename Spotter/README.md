@@ -33,14 +33,29 @@ your first walk-through).
 | **Family** | Everyone's progress today against their own goal, cheers (with push notifications), and a shared goal you name yourselves, such as walking to Grandma's, that adds up the whole family's steps. Only activity is shared. Grown-ups can open each kid to see their quests, points and pocket money, send a message, mark pocket money as paid, or set a challenge for bonus points. |
 | **Travel mode** | Photograph a hotel gym and get a temporary program that mirrors your usual one with what's available. Your home program resumes where you left off. |
 
-## Screen time coach (spike phase)
+## Screen time coach
 
-A family screen time coach is planned: instead of a blunt limit, it waits for a natural break, suggests
-something better to do, and rewards kids for taking the break. Nothing is built yet. The current work is
-a technical spike to find out what Apple's Screen Time APIs really allow.
+For the kids, on iPhone and iPad. Instead of a blunt limit, the coach waits for a natural break,
+suggests something better to do, and rewards taking the break with Screen smart points.
+
+- A parent sets it up on each kid's device: the padlock on Today → Screen time coach. They approve
+  Screen Time access, sort apps into four groups (Create and learn, Watch, Play, Scroll) and can look
+  at the last seven days of use before switching the rules on.
+- Create and learn is never limited. Watch, Play and Scroll share a daily budget. When it's used, or
+  after 45 minutes without a break, the kid gets a heads-up, then a break prompt with three ideas,
+  then one reminder, and only then are those apps paused.
+- Paused apps come back after 10 minutes in a learning app, some movement (from Apple Health), a
+  photo of what they did, or a parent's OK. Bedtime and a daily limit sit behind all of it.
+- Parents see each kid's day on the Family screen, answer requests, unlock or add time, and change
+  every setting from their own phone.
+- A kid's iPad joins with a code from their iPhone, and time on both adds up.
+
+App names never leave a kid's device: the family server only gets minutes per group and counts.
 
 - Requirements: [Docs/screen-time-requirements.md](Docs/screen-time-requirements.md)
-- Apple developer account setup for the spike: [ScreenTime/APPLE-SETUP.md](ScreenTime/APPLE-SETUP.md)
+- How it's built, what differs from the requirements and what isn't proven yet: [ScreenTime/CLAUDE.md](ScreenTime/CLAUDE.md)
+- Apple developer account setup: [ScreenTime/APPLE-SETUP.md](ScreenTime/APPLE-SETUP.md)
+- What the early device tests found: [Docs/screen-time-spike-findings.md](Docs/screen-time-spike-findings.md)
 
 ## The AI coach (optional)
 

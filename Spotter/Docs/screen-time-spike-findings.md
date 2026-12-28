@@ -1,5 +1,10 @@
 # Screen time spike: findings so far (interim)
 
+> **28 December 2026: the spike stopped here.** Parent 1 chose to skip the remaining tests and build
+> version 1 in full. Tests 1, 2, 3 (read), 6, 7, 8 and 9 were never run, and nothing was tested on a
+> child's device or an iPad. The lab that produced these results has been replaced by the real
+> feature; what is still unproven is listed in `Spotter/ScreenTime/CLAUDE.md`.
+
 **Status: interim.** Two of the nine questions have been tested, on one phone. This is not yet the
 basis for agreeing the feature design. It records what is known, what that means for the
 requirements it touches, and the shortest list of tests still needed.

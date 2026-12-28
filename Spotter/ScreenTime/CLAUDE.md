@@ -1,91 +1,114 @@
-# Screen time coach: notes for Claude
+# Screen time coach: notes for working on it
 
-## Current phase
+## Phase
 
-**Technical spike.** The feature itself is not being built yet. The lab exists to answer nine
-questions about Apple's Screen Time tools on the family's real devices. Order of work:
+**Version 1 is built and going to the family (28 December 2026).** Parent 1 chose to skip the rest of
+the technical spike and build the whole of version 1 as written in
+`Docs/screen-time-requirements.md`. Only tests 4 and 5 of the spike were run, on an adult's phone
+(`Docs/screen-time-spike-findings.md`). Everything else is first being tried by the family's real
+use, so the on-device record (below) matters: it is how timing questions get answered now.
 
-1. Requirements saved (`../Docs/screen-time-requirements.md`). Done.
-2. Apple developer setup (`APPLE-SETUP.md`). Done; the distribution entitlement is awaiting Apple.
-3. Lab built and test scripts written (`TESTS.md`). Done.
-4. The family runs the tests and sends the exported logs. **Partly done: waiting for more.**
-   First session 28 Dec 2026 (tests 4 and 5, one adult phone). Interim results and the remaining
-   tests, in priority order, are in `../Docs/screen-time-spike-findings.md`.
-5. Write `../Docs/screen-time-spike-findings.md`: an answer per question with evidence, feasibility
-   per requirement (A1, C1, I4 …), a proposed natural-break design, and a revised build order.
-6. Do not start the feature build until the findings have been read and the changes agreed.
+Version 1 is for the two kids, on iPhone and iPad. Adults (requirement E7) are version 2.
 
 ## Ground rules
 
 - Ask before adding anything the requirements don't list.
-- Don't guess at Apple API behaviour. If the documentation is unclear, say so and make it a test.
-- Never log or send app names, tokens or usage detail off the device. The log holds times, event
-  names and counts only. App names may be shown on screen, never written down.
-- The lab must not change Spotter for anyone. It is compiled out of TestFlight and family-install builds.
-- Don't change SchoolTime Mimic. It lives on the default branch
-  (`claude/bus-arrival-ios-watchos-widgets-01on94`; there is no `main`) and is the pattern source.
-- The repo is public: no family names, server address, keys or device IDs in files or commits.
-- Small commits with plain-English messages. No pull request unless asked.
+- Don't guess at Apple API behaviour. Where it isn't known, say so here under "Not yet proven".
+- App names, tokens and per-app usage never leave a device. The server gets minutes per group,
+  counts, activity titles from the family's own list, and what a kid types into a request.
+- Evidence photos go to parents only and the server deletes them after 24 hours.
+- Kids never see each other's screen time. `GET /api/screen` is adults only.
+- Keep XcodeGen. Don't change SchoolTime Mimic.
+- Anything under `Spotter/Server/` deploys the live family server when pushed.
 
-## Architecture
+## How it fits together
 
-`Spotter/project.yml` has a second app target, **SpotterLab**: the same sources and bundle ID as
-`Spotter`, plus `ScreenTime/`, the compile flag `SCREEN_TIME_LAB`, its own Info.plist and
-entitlements, and four embedded extensions. The `Spotter` target, its scheme and the TestFlight and
-Install workflows don't reference any of it. `spotter-build.yml` compiles the `SpotterLab` scheme
-for the simulator, unsigned, to catch compile errors; there is no Swift compiler in the cloud session.
+| Piece | Where | Job |
+| --- | --- | --- |
+| Rules | `Shared/ScreenEngine.swift` | Pure functions over `ScreenState`: usage step in, state and notices out. No Apple frameworks. All behaviour changes start here, with a test in `Tests/ScreenEngineTests.swift`. |
+| Models | `Shared/ScreenModels.swift` | `ScreenSettings` (per kid, set by a parent), `ScreenState` (today, per device), groups, notices. |
+| Shared storage | `Shared/ScreenStore.swift`, `ScreenShared.swift` | App Group defaults: settings, state, the four app selections. `ScreenStore.handle` is the one place an event becomes state + shield + notifications. |
+| Notifications | `Shared/ScreenNotifier.swift` | Words for every notice. Runs in the app and in the monitor. |
+| Monitor extension | `Monitor/` | Called by iOS for each usage step and bedtime. Calls `ScreenStore.handle`, nothing else. |
+| Shield extensions | `Shield/`, `ShieldAction/` | Block screen text by reason, with progress. Main button leaves a note and opens Spotter (`openParentalControlsApp`, iOS 26.5+). |
+| Report extension | `Report/`, `ReportShared/` | Seven-day per-app review, drawn inside Apple's sandbox. |
+| App side | `App/ScreenCoach.swift` | Permission, registering what to watch, published state for the screens. |
+| Sync | `App/ScreenSync.swift` | Reports totals to the server; applies settings, parent commands and the other device's minutes; reads Health; Screen smart points. Works without `AppStore` (background wake). |
+| Ideas | `App/ScreenIdeas.swift` | On-device rules for the three suggestions and the reason line. |
+| Screens | `App/ScreenKidViews.swift`, `ScreenSetupViews.swift`, `ScreenParentViews.swift` | Kid card and sheets; on-device setup behind the PIN; parents' view on their own phones; the iPad join and home screens. |
+| Server | `Server/server.js`, "Screen time coach" section | Settings, per-device day totals, requests, commands, evidence photos, second-device link codes, silent push. |
 
-| Folder | Target | Bundle ID suffix | Does |
-|---|---|---|---|
-| `Shared/` | all five | | App Group store, log file, lab shield store |
-| `ReportShared/` | app + report | | The report's context name |
-| `Lab/` | SpotterLab | (none) | Lab screen, experiments, Health probe, app hooks |
-| `Monitor/` | SpotterLabMonitor | `.monitor` | Logs threshold callbacks; lifts the shield for the learning test |
-| `Shield/` | SpotterLabShield | `.shield` | Draws the lab block screen |
-| `ShieldAction/` | SpotterLabShieldAction | `.shieldaction` | Handles block screen buttons, tries each route |
-| `Report/` | SpotterLabReport | `.report` | Seven-day per-app view inside Apple's sandbox |
+### How time is measured
 
-App Group: `group.<bundle id>`, read from each target's `AppGroupIdentifier` Info.plist key.
+The app registers one all-day `DeviceActivity` schedule per group, each with a usage event every
+5 minutes (`ScreenNames.ladder`: to 3 hours for Watch, Play and Scroll, 2 hours for Create and learn).
+Each event that fires tells the monitor "this group has now reached N minutes today". That is the
+only signal there is: the coach never knows what is on screen. So:
 
-Hooks in existing app code, all inside `#if SCREEN_TIME_LAB`: `App/AppDelegate.swift` (launch,
-silent push, notification tap), `App/SpotterApp.swift` (suggestions placeholder),
-`Core/ServerConfig.swift` (server address typed into the lab), `Core/Family.swift` (sandbox flag on
-the push address, `labPush`), `UI/SettingsView.swift` and `UI/KidViews.swift` (the entry rows).
+- every time in the rules is accurate to about 5 minutes, and totals read up to 5 minutes low per group;
+- "still using" means "another step arrived"; "took a break" means "no step for 20 minutes";
+- past 3 hours in one group nothing more is counted (the daily limit should sit below that);
+- steps that arrive within 20 seconds of registering are treated as catch-up and don't prompt.
+
+### The ladder
+
+idle → heads-up (budget used, or 45 minutes without a break) → break prompt after the group's
+finish-up time (movie mode moves it) → reminder 10 minutes later if steps keep coming → apps paused.
+A pause lifts on a learning block (in the monitor, app closed), movement since the pause began
+(read from Health by the app), a photo the AI check plainly matches, or a parent. Bedtime and the
+daily limit only lift with a parent, or in the morning.
+
+### Two devices
+
+A kid's iPad joins as the same family member with a six-digit code from their iPhone
+(`POST /api/link`, `POST /api/join/device`) and runs in companion mode (`AppData.screenCompanion`):
+the coach only, no quests. Each device reports its own minutes; the server tells each one the
+other's total (`elsewhere`), so budgets cover both. Movement seen on the iPhone lifts a pause on
+the iPad through the server. Points earned on the iPad are collected by the iPhone.
+
+## Where version 1 differs from the requirements
+
+| Requirement | What was built instead, and why |
+| --- | --- |
+| A3 unsorted apps count as Play | Not possible: an app in no group is invisible to the coach. Setup tells parents to tick whole categories so new apps are covered. |
+| A4 parent approves a group move from their phone | The parent can say yes from their phone, but the move is done on the kid's device: app tokens can't be sent. |
+| C6 real break detection | Not available. The iOS 26.4 usage capability is left out (EU-only for customers, all-or-nothing permission). |
+| D5 daylight and rain | Daylight is fixed at 6 am to 6:30 pm. No weather. |
+| D8 Claude-written suggestions | Not built (optional in the requirements). |
+| D9 tapping opens the learning app | Not possible with app tokens. The kid opens it themselves; the coach counts the minutes. |
+| F1 a new daily quest | Screen smart is a card and bonus points (up to 6 a day) rather than an eighth quest, so "perfect day" and the 21-point quest total are unchanged. |
+| I4 progress on the block screen | Shown, but movement progress only refreshes when Spotter runs (opened, or woken by Health). |
+| I13 notification with the photo | The notification is text; the photo opens in Spotter. A photo in the notification needs another extension. |
+| H1 budgets in setup | Setup uses age defaults; budgets are under Times and limits. |
+
+## Not yet proven on devices
+
+Nothing below has been seen working. Check the on-device record when the family reports something odd.
+
+- Child authorisation (`requestAuthorization(for: .child)`) on the kids' devices, and whether the
+  `authorizationConflict` seen in the spike comes back.
+- Whether 36 events per schedule register, and how late 5-minute steps fire (the spike saw one
+  10-minute event fire between 9m40 and 10m35).
+- `includesPastActivity` catch-up after re-registering mid-day.
+- Bedtime schedules per weekday, and the 5-minute warning.
+- Health background delivery waking the app, and how stale Watch data is.
+- Silent push reaching a kid's device, and how quickly.
+- Local notifications posted from the monitor extension (only the shield action extension was tested).
+- Everything on iPad, and the report extension on any device.
+- Signing the release builds with Family Controls (Distribution).
+
+## The on-device record
+
+`ScreenLog` appends a line for every step, notice, block change, sync and push to a file in the App
+Group: times, event names and counts, never app names. Grown-ups → Screen time coach → "What the
+coach did, and when" shows and shares it. Ask for it before changing timing code.
 
 ## Conventions
 
-- Extensions stay tiny. The monitor has very little memory: one log line, one defaults read or
-  write, one shield change. No networking, no decoding of large data.
-- Log with `LabLog.add(source, message)`. Sources in use: `app`, `monitor`, `shield`,
-  `shieldAction`, `report`, `health`, `push`, `mark`.
-- Newer APIs are gated with `#available`: `includesPastActivity` (17.4), direct usage reading
-  (26.4), `openParentalControlsApp` (26.5).
-- SpotterLab's Info.plist block in `project.yml` repeats the Spotter target's. Keep them in step.
-
-## Server
-
-`server-lab-push.patch` holds a tested change to `../Server/server.js` (sandbox push addresses and
-`POST /api/lab/push`). It is not applied, because any change under `Server/` deploys the family
-server on push. Apply it (`git apply Spotter/ScreenTime/server-lab-push.patch`), delete the patch
-file and push when the family is ready to run test 9, and say so first.
-
-## Facts from Apple's documentation (read 23 Dec 2026)
-
-- Direct usage reading (`DeviceActivityData.activityData(filteredBy:using:)`, iOS 26.4) needs the
-  `approvedWithDataAccess` status and the app-and-website-usage entitlement. Developers can test
-  anywhere; customer installs only work in the EU with an EU Apple Account.
-- `ShieldActionResponse` has `close`, `defer`, `none` and, from iOS 26.5, `openParentalControlsApp`.
-- The report extension's sandbox "prevents your extension from making network requests or moving
-  sensitive content outside the extension's address space".
-- HealthKit: the store is encrypted while the phone is locked, so background reads may fail; step
-  count background delivery is at most hourly on iOS.
-- Not documented on the pages read: monitor memory limit, limits on events or activities, minimum
-  schedule length, whether direct usage reading works under child authorisation.
-- Observed 28 Dec 2026 (iOS 27.3): with the app-and-website-usage entitlement in the build, the
-  permission prompt is a single all-or-nothing "App & Website Usage" request and says only one app
-  can hold it at a time. Plan to ship without that entitlement unless test 3 changes the picture.
-- Family devices are all on iOS/iPadOS 27.2 or later (table in the findings), so 26.5-only APIs
-  can be relied on without a fallback. The block screen extension can read shared storage (seen),
-  but its log-file writes didn't arrive.
-- Apple's Family Controls (Distribution) request turned out to be one team-level form, not one per
-  bundle ID. Whether approval then covers all five IDs is to be confirmed when Apple replies.
+- New fields on `ScreenSettings`, `ScreenState` or `ScreenLocal` need a default; they are read with
+  `tolerant(from:defaults:)` so old saved data and old server answers still load.
+- The server sanitises every setting (`screenSettings`). A new setting must be added there too or
+  the server drops it.
+- The monitor extension has a small memory limit. Keep `ScreenStore.handle` light: no networking,
+  no images, no Health.
+- Bundle IDs: `.monitor`, `.shield`, `.shieldaction`, `.report`; App Group `group.<bundle id>`.
