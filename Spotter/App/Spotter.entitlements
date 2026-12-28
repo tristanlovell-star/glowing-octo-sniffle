@@ -4,7 +4,13 @@
 <dict>
 	<key>aps-environment</key>
 	<string>development</string>
+	<key>com.apple.developer.family-controls</key>
+	<true/>
 	<key>com.apple.developer.healthkit</key>
 	<true/>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.$(BASE_BUNDLE_ID)</string>
+	</array>
 </dict>
 </plist>

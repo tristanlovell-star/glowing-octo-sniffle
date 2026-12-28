@@ -2,17 +2,16 @@ import DeviceActivity
 import ManagedSettings
 import SwiftUI
 
-/// Runs inside Apple's privacy sandbox and draws the usage review the app embeds. App names and
-/// times are only ever shown on screen here. The one thing it tries to write out is a line of
-/// counts, to learn whether anything at all can leave this extension (question 6).
+/// Draws the seven-day usage review. It runs inside Apple's privacy sandbox: app names and times
+/// are shown on screen here and nowhere else.
 @main
-struct LabReportExtension: DeviceActivityReportExtension {
+struct ScreenReportExtension: DeviceActivityReportExtension {
     var body: some DeviceActivityReportScene {
-        LabWeekReport { summary in LabWeekView(summary: summary) }
+        ScreenWeekReport { summary in ScreenWeekView(summary: summary) }
     }
 }
 
-struct LabWeekSummary {
+struct ScreenWeekSummary {
     struct Row: Identifiable {
         let id: Int
         var name: String
@@ -24,26 +23,24 @@ struct LabWeekSummary {
     var rows: [Row] = []
     var days: [Date] = []
     var total: TimeInterval = 0
-    var devices = 0
 }
 
-struct LabWeekReport: DeviceActivityReportScene {
-    let context: DeviceActivityReport.Context = .labWeek
-    let content: (LabWeekSummary) -> LabWeekView
+struct ScreenWeekReport: DeviceActivityReportScene {
+    let context: DeviceActivityReport.Context = .screenWeek
+    let content: (ScreenWeekSummary) -> ScreenWeekView
 
-    func makeConfiguration(representing data: DeviceActivityResults<DeviceActivityData>) async -> LabWeekSummary {
-        var byApp: [String: LabWeekSummary.Row] = [:]
+    func makeConfiguration(representing data: DeviceActivityResults<DeviceActivityData>) async -> ScreenWeekSummary {
+        var byApp: [String: ScreenWeekSummary.Row] = [:]
         var days = Set<Date>()
-        var summary = LabWeekSummary()
+        var summary = ScreenWeekSummary()
         for await device in data {
-            summary.devices += 1
             for await segment in device.activitySegments {
                 let day = Calendar.current.startOfDay(for: segment.dateInterval.start)
                 days.insert(day)
                 for await category in segment.categories {
                     for await app in category.applications {
                         let name = app.application.localizedDisplayName ?? app.application.bundleIdentifier ?? "Unnamed app"
-                        var row = byApp[name] ?? LabWeekSummary.Row(id: byApp.count, name: name, total: 0, days: [:])
+                        var row = byApp[name] ?? ScreenWeekSummary.Row(id: byApp.count, name: name, total: 0, days: [:])
                         row.total += app.totalActivityDuration
                         row.days[day, default: 0] += app.totalActivityDuration
                         byApp[name] = row
@@ -54,29 +51,23 @@ struct LabWeekReport: DeviceActivityReportScene {
         }
         summary.rows = byApp.values.sorted { $0.total > $1.total }
         summary.days = days.sorted()
-
-        // Question 6: can anything leave? Counts only, never names or per-app times.
-        LabLog.add("report", "report built: devices=\(summary.devices) days=\(summary.days.count) apps=\(summary.rows.count)")
-        LabGroup.defaults.set(Int(summary.total / 60), forKey: "report.totalMinutes")
-        LabGroup.defaults.set(Date().timeIntervalSince1970, forKey: "report.writtenAt")
         return summary
     }
 }
 
-struct LabWeekView: View {
-    let summary: LabWeekSummary
+struct ScreenWeekView: View {
+    let summary: ScreenWeekSummary
 
     var body: some View {
         List {
             Section {
-                LabeledContent("All apps, 7 days", value: Self.text(summary.total))
-                LabeledContent("Devices in the data", value: "\(summary.devices)")
+                LabeledContent("All apps, last 7 days", value: Self.text(summary.total))
             }
-            Section("Per app") {
+            Section("Per app, minutes each day") {
                 if summary.rows.isEmpty {
-                    Text("No usage came back.").foregroundStyle(.secondary)
+                    Text("Nothing to show yet. Check back after a day of use.").foregroundStyle(.secondary)
                 }
-                ForEach(summary.rows.prefix(25)) { row in
+                ForEach(summary.rows.prefix(40)) { row in
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
                             Text(row.name)
