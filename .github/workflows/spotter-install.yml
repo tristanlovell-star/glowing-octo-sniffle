@@ -25,8 +25,7 @@ concurrency:
 
 jobs:
   publish:
-    # Intel Macs: GitHub's Apple silicon machines have been too scarce to get a build through.
-    # Go back to macos-latest if this one stops offering Xcode 26.
+    # Needs Xcode 26.5 or later: the screen time coach uses a call the Intel machines' Xcode 26.3 lacks.
     runs-on: macos-latest
     timeout-minutes: 45
     env:
